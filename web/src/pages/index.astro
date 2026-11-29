@@ -72,7 +72,7 @@ const serviceSchema = [
   <Nav />
 
   <!-- Hero over the particle wave, with a diagram of how work flows through an engagement. -->
-  <section class="relative overflow-hidden">
+  <section data-name="hero" class="relative overflow-hidden">
     <canvas id="wave" class="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true"></canvas>
     <div class="relative container mx-auto max-w-6xl px-4 pb-16 pt-10 md:px-10 md:pt-16">
       <p class="mb-8 inline-flex items-center gap-2 rounded-md border border-ink/15 bg-ink/[0.04] px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.15em] text-stone">
@@ -213,7 +213,7 @@ const serviceSchema = [
   </section>
 
   <!-- [01] The problem, with a cost calculator. Light section. -->
-  <section class="bg-[#f3f1ec] py-24 text-[#111]">
+  <section data-name="the problem" class="bg-[#f3f1ec] py-24 text-[#111]">
     <div class="container mx-auto grid max-w-6xl gap-12 px-4 md:grid-cols-2 md:px-10">
       <div>
         <p class="mb-6 font-mono text-[11px] uppercase tracking-[0.15em] text-[#666]"><span class="text-signal">● [01]</span> The problem</p>
@@ -267,7 +267,7 @@ const serviceSchema = [
   </script>
 
   <!-- [02] Selected work: figures confirmed by the owner as real engagements. -->
-  <section class="py-24">
+  <section data-name="selected work" class="py-24">
     <div class="container mx-auto max-w-6xl px-4 md:px-10">
       <div class="mb-12 flex flex-wrap items-end justify-between gap-6">
         <div>
@@ -293,7 +293,7 @@ const serviceSchema = [
   </section>
 
   <!-- Services -->
-  <section id="what-we-do" class="py-16">
+  <section data-name="services" id="what-we-do" class="py-16">
     <div class="container mx-auto max-w-6xl px-4 md:px-10">
       <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">What we do</p>
       <h2 data-type id="ai" class="display mb-12 max-w-3xl scroll-mt-24 text-3xl font-light leading-tight md:text-5xl">
@@ -313,7 +313,7 @@ const serviceSchema = [
   </section>
 
   <!-- How an engagement works -->
-  <section id="how-it-works" class="py-16">
+  <section data-name="how it works" id="how-it-works" class="py-16">
     <div class="container mx-auto max-w-6xl px-4 md:px-10">
       <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">How it works</p>
       <h2 data-type class="display mb-12 max-w-3xl text-3xl font-light leading-tight md:text-5xl">How working with us goes.</h2>
@@ -330,7 +330,7 @@ const serviceSchema = [
   </section>
 
   <!-- The advisor: credentials, brand-first (no personal name, by owner request). -->
-  <section id="why" class="py-16">
+  <section data-name="your advisor" id="why" class="py-16">
     <div class="container mx-auto max-w-6xl px-4 md:px-10">
       <div data-frame class="glass grid gap-10 p-8 md:grid-cols-5 md:p-12">
         <div class="md:col-span-3">
@@ -356,7 +356,7 @@ const serviceSchema = [
   </section>
 
   <!-- Final CTA -->
-  <section id="contact" class="py-24">
+  <section data-name="contact" id="contact" class="py-24">
     <div class="container mx-auto max-w-3xl px-6 text-center md:px-10">
       <h2 data-type class="display mb-6 text-3xl font-light leading-tight md:text-5xl">Want to talk it through?</h2>
       <p class="mb-10 text-ink/70">Grab 30 minutes on the calendar. If we can't help, we'll tell you.</p>
@@ -369,15 +369,19 @@ const serviceSchema = [
     </div>
   </section>
 
+  <div id="build-console" aria-hidden="true">
+    <div><span style="color:rgb(var(--signal))">●</span> LIVE BUILD · signaladvise.com</div>
+    <div id="bc-log"></div>
+    <div class="bar"><span id="bc-bar"></span></div>
+  </div>
+
   <script>
-    // "Agents build the page": each time a section scrolls into view, labeled
-    // agent cursors work over it, headings type themselves, panels draw in one
-    // by one, and numbers count up. It resets when the section leaves the
-    // screen, so it replays on the way back. Skipped for reduced motion.
-    const AGENTS = [
-      ['Research', '#3b82f6'], ['Data', '#f5c542'], ['Design', '#ec4899'],
-      ['Writer', '#22c55e'], ['Agent 01', '#ff5c26'],
-    ];
+    // Live build: each homepage section starts as a wireframe. A Design agent
+    // drags a selection box around each panel (with its size), the panel
+    // materialises, a Writer agent's cursor rides the caret while headings
+    // type, and a Data agent counts the numbers up. A small console logs it.
+    // Resets when a section leaves the screen, so it replays. Reduced motion:
+    // nothing is hidden and nothing animates.
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const timers = new WeakMap<HTMLElement, number[]>();
     const later = (host: HTMLElement, fn: () => void, ms: number) => {
@@ -386,62 +390,142 @@ const serviceSchema = [
       timers.set(host, list);
     };
 
-    const spawn = (host: HTMLElement) => {
-      const picks = AGENTS.slice().sort(() => Math.random() - 0.5).slice(0, 3);
-      picks.forEach(([name, color], i) => {
-        const a = document.createElement('span');
-        a.className = 'agent';
-        a.innerHTML = `<svg width="12" height="12" viewBox="0 0 12 12"><path d="M0 0 L12 5 L5 6 L4 12 Z" fill="${color}"/></svg><b style="background:${color}">${name}</b>`;
-        const w = host.clientWidth, h = host.clientHeight;
-        a.style.transform = `translate(${Math.random() * w}px, ${h + 40}px)`;
-        host.appendChild(a);
-        const hop = (n: number) => {
-          if (n === 0) { a.style.opacity = '0'; later(host, () => a.remove(), 600); return; }
-          a.style.transform = `translate(${Math.random() * w * 0.9}px, ${Math.random() * h * 0.9}px)`;
-          later(host, () => hop(n - 1), 700 + Math.random() * 500);
-        };
-        later(host, () => { a.style.opacity = '1'; hop(4); }, 150 + i * 250);
-      });
+    const con = document.getElementById('build-console');
+    const logEl = document.getElementById('bc-log');
+    const bar = document.getElementById('bc-bar');
+    let hideTimer = 0;
+    const log = (who: string, color: string, msg: string) => {
+      if (!con || !logEl) return;
+      con.classList.add('on');
+      const line = document.createElement('div');
+      line.innerHTML = `<span style="color:${color}">${who}</span> › ${msg}`;
+      logEl.appendChild(line);
+      while (logEl.children.length > 4) logEl.firstChild?.remove();
+      window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => con.classList.remove('on'), 2500);
     };
+    let doneCount = 0, total = 0;
+    const progress = () => { if (bar && total) bar.style.width = `${Math.min(100, (doneCount / total) * 100)}%`; };
 
-    const type = (host: HTMLElement, el: HTMLElement, delay: number) => {
+    const COLORS: Record<string, string> = { Design: '#ec4899', Writer: '#22c55e', Data: '#f5c542', Research: '#3b82f6', 'Agent 01': '#ff5c26' };
+    const makeAgent = (host: HTMLElement, name: string, note: string) => {
+      const a = document.createElement('span');
+      a.className = 'agent';
+      a.innerHTML = `<svg width="13" height="13" viewBox="0 0 12 12"><path d="M0 0 L12 5 L5 6 L4 12 Z" fill="${COLORS[name]}" stroke="#000" stroke-width=".6"/></svg><b style="background:${COLORS[name]}">${name}</b><i>${note}</i>`;
+      a.style.transform = `translate(${host.clientWidth * Math.random()}px, ${host.clientHeight + 30}px)`;
+      host.appendChild(a);
+      requestAnimationFrame(() => { a.style.opacity = '1'; });
+      return a;
+    };
+    const rel = (host: HTMLElement, el: Element) => {
+      const h = host.getBoundingClientRect(), r = el.getBoundingClientRect();
+      return { x: r.left - h.left, y: r.top - h.top, w: r.width, h: r.height };
+    };
+    const moveTo = (a: HTMLElement, x: number, y: number) => { a.style.transform = `translate(${x}px, ${y}px)`; };
+    const note = (a: HTMLElement, t: string) => { const i = a.querySelector('i'); if (i) i.textContent = t; };
+
+    const type = (host: HTMLElement, el: HTMLElement, writer: HTMLElement, delay: number) => {
       el.dataset.html ??= el.innerHTML;
       const text = el.textContent || '';
       el.style.minHeight = `${el.offsetHeight}px`;
       el.textContent = '';
-      el.classList.add('typing');
-      let i = 0;
-      const tick = () => {
-        i += 2;
-        el.textContent = text.slice(0, i);
-        if (i < text.length) later(host, tick, 18);
-        else { el.innerHTML = el.dataset.html!; el.classList.remove('typing'); }
-      };
-      later(host, tick, delay);
+      later(host, () => {
+        el.classList.add('typing');
+        writer.classList.add('fast');
+        note(writer, 'writing copy');
+        let i = 0;
+        const tick = () => {
+          i = Math.min(text.length, i + 2);
+          el.textContent = text.slice(0, i);
+          const node = el.firstChild;
+          if (node) {
+            const range = document.createRange();
+            range.setStart(node, i); range.setEnd(node, i);
+            const rects = range.getClientRects();
+            const r = rects[rects.length - 1];
+            if (r) { const h = host.getBoundingClientRect(); moveTo(writer, r.right - h.left + 4, r.top - h.top + r.height * 0.6); }
+          }
+          if (i < text.length) later(host, tick, 22);
+          else { el.innerHTML = el.dataset.html!; el.classList.remove('typing'); writer.classList.remove('fast'); }
+        };
+        tick();
+      }, delay);
+      return delay + (text.length / 2) * 22 + 200;
     };
 
-    const count = (host: HTMLElement, el: HTMLElement, delay: number) => {
+    const count = (host: HTMLElement, el: HTMLElement, agent: HTMLElement, delay: number) => {
       el.dataset.final ??= el.textContent || '';
       const m = el.dataset.final!.match(/^(\D*)([\d,]+)(.*)$/);
       if (!m) return;
       const target = Number(m[2].replace(/,/g, ''));
       el.textContent = `${m[1]}0${m[3]}`;
-      const steps = 30;
-      for (let k = 1; k <= steps; k++) {
+      later(host, () => {
+        const p = rel(host, el); moveTo(agent, p.x + p.w + 8, p.y + p.h * 0.4); note(agent, 'pulling figures');
+      }, delay - 500);
+      for (let k = 1; k <= 30; k++) {
         later(host, () => {
-          const v = Math.round((target * k) / steps);
-          el.textContent = `${m[1]}${v.toLocaleString('en-US')}${m[3]}`;
-        }, delay + k * 35);
+          el.textContent = `${m[1]}${Math.round((target * k) / 30).toLocaleString('en-US')}${m[3]}`;
+        }, delay + k * 30);
       }
     };
 
     const build = (host: HTMLElement) => {
-      spawn(host);
-      host.querySelectorAll<HTMLElement>('[data-frame]').forEach((el, i) => {
-        later(host, () => el.classList.replace('unframed', 'framed'), i * 220);
+      const name = host.dataset.name || 'section';
+      const frames = [...host.querySelectorAll<HTMLElement>('[data-frame]')];
+      const heads = [...host.querySelectorAll<HTMLElement>('[data-type]')];
+      const nums = [...host.querySelectorAll<HTMLElement>('[data-count]')];
+      log('Agent 01', COLORS['Agent 01'], `building ${name}`);
+      const design = frames.length ? makeAgent(host, 'Design', 'framing layout') : null;
+      const writer = heads.length ? makeAgent(host, 'Writer', 'writing copy') : null;
+      const data = nums.length ? makeAgent(host, 'Data', 'pulling figures') : null;
+
+      // Section headings first, typed live with the writer's cursor on the caret.
+      // Headings inside a panel wait until that panel has materialised.
+      const loose = heads.filter((el) => !el.closest('[data-frame]'));
+      let t = 250;
+      loose.forEach((el) => { if (writer) t = type(host, el, writer, t); });
+
+      // Panels: drag a selection box, then materialise.
+      let f = loose.length ? 350 : 150;
+      frames.forEach((el, i) => {
+        later(host, () => {
+          if (!design) return;
+          const p = rel(host, el);
+          el.dataset.dims = `${Math.round(p.w)} × ${Math.round(p.h)}`;
+          moveTo(design, p.x - 4, p.y - 4);
+          note(design, `frame ${i + 1}/${frames.length}`);
+        }, f);
+        later(host, () => {
+          if (!design) return;
+          const p = rel(host, el);
+          el.classList.add('selecting');
+          moveTo(design, p.x + p.w - 6, p.y + p.h - 6);
+        }, f + 600);
+        later(host, () => {
+          el.classList.remove('wire', 'selecting');
+          el.classList.add('built');
+          doneCount++; progress();
+          log('Design', COLORS.Design, `${name}: panel ${i + 1}/${frames.length} placed`);
+        }, f + 1300);
+        f += 900;
       });
-      host.querySelectorAll<HTMLElement>('[data-type]').forEach((el, i) => type(host, el, i * 220));
-      host.querySelectorAll<HTMLElement>('[data-count]').forEach((el, i) => count(host, el, 400 + i * 220));
+      // Then the writer types the headings inside each built panel.
+      const inner = heads.filter((el) => el.closest('[data-frame]'));
+      let w = Math.max(t, f + 500);
+      inner.forEach((el) => { if (writer) w = type(host, el, writer, w); });
+      t = Math.max(t, w);
+      if (writer) later(host, () => log('Writer', COLORS.Writer, `copy done (${heads.length})`), t);
+
+      nums.forEach((el, i) => { if (data) count(host, el, data, f + 200 + i * 500); });
+
+      // Agents leave once everything is placed.
+      const end = Math.max(t, f + nums.length * 500 + 900);
+      later(host, () => {
+        [design, writer, data].forEach((a) => { if (a) { a.style.opacity = '0'; } });
+        if (!frames.length) { doneCount++; progress(); }
+        log('Agent 01', COLORS['Agent 01'], `${name} shipped ✓`);
+      }, end);
+      later(host, () => { [design, writer, data].forEach((a) => a?.remove()); }, end + 500);
     };
 
     const reset = (host: HTMLElement) => {
@@ -452,19 +536,23 @@ const serviceSchema = [
         if (el.dataset.html) el.innerHTML = el.dataset.html;
         el.classList.remove('typing');
       });
-      host.querySelectorAll<HTMLElement>('[data-count]').forEach((el) => {
-        if (el.dataset.final) el.textContent = el.dataset.final;
+      host.querySelectorAll<HTMLElement>('[data-count]').forEach((el) => { if (el.dataset.final) el.textContent = el.dataset.final; });
+      host.querySelectorAll<HTMLElement>('[data-frame]').forEach((el) => {
+        if (el.classList.contains('built')) { doneCount = Math.max(0, doneCount - 1); }
+        el.classList.remove('built', 'selecting');
+        el.classList.add('wire');
       });
-      host.querySelectorAll<HTMLElement>('[data-frame]').forEach((el) => el.classList.replace('framed', 'unframed'));
+      progress();
     };
 
     if (!calm) {
       const hosts = new Set<HTMLElement>();
       document.querySelectorAll<HTMLElement>('[data-type],[data-frame],[data-count]').forEach((el) => {
-        if (el.hasAttribute('data-frame')) el.classList.add('unframed');
+        if (el.hasAttribute('data-frame')) { el.classList.add('wire'); total++; }
         const host = el.closest('section') as HTMLElement | null;
         if (host) hosts.add(host);
       });
+      hosts.forEach((h) => { if (!h.querySelector('[data-frame]')) total++; });
       const io = new IntersectionObserver((entries) => {
         for (const e of entries) {
           const host = e.target as HTMLElement;
