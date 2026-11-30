@@ -2,6 +2,10 @@
 import Base from '../layouts/Base.astro';
 import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
+
+// Cloudflare Turnstile site key (public). Leave empty to hide the widget;
+// set it together with the worker's TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY.
+const TURNSTILE_SITE_KEY = '';
 ---
 
 <Base
@@ -73,6 +77,13 @@ import Footer from '../components/Footer.astro';
         no longer than 90 days.
       </p>
 
+      {TURNSTILE_SITE_KEY && (
+        <>
+          <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY}></div>
+          <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+        </>
+      )}
+
       <button type="submit" class="mt-2 inline-block w-full rounded-sm bg-signal px-6 py-4 text-sm font-semibold text-paper hover:bg-ink transition-colors">
         Get my free bill review
       </button>
@@ -116,12 +127,17 @@ import Footer from '../components/Footer.astro';
           status.classList.remove('hidden');
           form.reset();
         } else {
-          throw new Error(await res.text());
+          // 403 bot check, 413 size, 415 type, 429 throttle: the server's
+          // message tells the visitor what to do, so show it.
+          const data = await res.json().catch(() => null);
+          throw new Error(res.status < 500 && data?.error ? data.error : '');
         }
       } catch (err) {
+        const reason = err instanceof Error && err.message ? `${err.message}. ` : 'Something went wrong. ';
         status.className = 'text-sm text-signal font-medium';
-        status.textContent = 'Something went wrong. Email info@signaladvise.com instead and we\'ll pick it up.';
+        status.textContent = `${reason}If it keeps happening, email info@signaladvise.com and we'll pick it up.`;
         status.classList.remove('hidden');
+        (window as unknown as { turnstile?: { reset: () => void } }).turnstile?.reset();
       } finally {
         btn.disabled = false;
         btn.textContent = 'Get my free bill review';

@@ -11,7 +11,10 @@ import {
   randomHex,
   safeEqual,
   sendEmail,
+  TURNSTILE_FIELD,
   verifySvix,
+  verifyTurnstile,
+  withSecurityHeaders,
 } from "./shared";
 import {
   handleCreateClient,
@@ -52,100 +55,104 @@ export default {
   },
 
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const url = new URL(req.url);
-    // CORS preflight for browser POSTs from signaladvise.com
-    if (req.method === "OPTIONS") {
-      return withSiteOrigin(new Response(null, {
-        status: 204,
-        headers: corsHeaders(),
-      }), req);
-    }
-    if (url.pathname === "/u" || url.pathname === "/u/") {
-      return handleUnsubscribe(url, req, env);
-    }
-    const openMatch = url.pathname.match(/^\/o\/([a-f0-9]{32})\.gif$/);
-    if (openMatch) {
-      return handleOpenPixel(openMatch[1], env);
-    }
-    if (url.pathname === "/health") {
-      return new Response("ok", { status: 200 });
-    }
-    // --- Client portal (magic-link auth, read-only dashboard) ---
-    if (url.pathname === "/portal" || url.pathname.startsWith("/portal/")) {
-      return handlePortal(req, env);
-    }
-    if (url.pathname === "/webhook/resend" && req.method === "POST") {
-      return handleResendWebhook(req, env);
-    }
-    if (url.pathname === "/audit" && req.method === "POST") {
-      return withSiteOrigin(await handleAuditIntake(req, env), req);
-    }
-    if (url.pathname.startsWith("/upload/")) {
-      const token = url.pathname.slice("/upload/".length);
-      if (req.method === "GET") return serveUploadPage(token, env);
-      if (req.method === "POST") return handleUploadSubmission(token, req, env);
-    }
-    // --- Billing: public invoice view + pay redirect ---
-    const viewMatch = url.pathname.match(/^\/i\/([a-f0-9]{32})$/);
-    if (viewMatch && req.method === "GET") {
-      return serveInvoicePage(viewMatch[1], env);
-    }
-    const payMatch = url.pathname.match(/^\/i\/([a-f0-9]{32})\/pay$/);
-    if (payMatch) {
-      return handlePayInvoice(payMatch[1], env);
-    }
-    // --- Billing: Stripe webhook (no admin auth — uses HMAC) ---
-    if (url.pathname === "/webhook/stripe" && req.method === "POST") {
-      return handleStripeWebhook(req, env);
-    }
-    // --- Admin UI (cookie-auth, browser-friendly) ---
-    if (url.pathname === "/admin/ui" || url.pathname.startsWith("/admin/ui/")) {
-      return handleAdminUi(req, env);
-    }
-    if (url.pathname.startsWith("/admin/")) {
-      const secret = req.headers.get("x-admin-secret");
-      if (!env.ADMIN_SECRET || !secret || !safeEqual(secret, env.ADMIN_SECRET)) {
-        return new Response("forbidden", { status: 403 });
-      }
-      if (url.pathname === "/admin/tick") {
-        ctx.waitUntil(tick(env, { ignoreWindow: true }));
-        return new Response("tick triggered", { status: 202 });
-      }
-      if (url.pathname === "/admin/poll") {
-        ctx.waitUntil(pollInbound(env));
-        return new Response("poll triggered", { status: 202 });
-      }
-      if (url.pathname === "/admin/brief") {
-        ctx.waitUntil(runCallBrief(env));
-        return new Response("call brief triggered", { status: 202 });
-      }
-      const dlMatch = url.pathname.match(/^\/admin\/audit\/(\d+)\/download$/);
-      if (dlMatch) {
-        return serveAuditDownload(parseInt(dlMatch[1], 10), env);
-      }
-      // --- Billing admin ---
-      if (url.pathname === "/admin/clients" && req.method === "POST") {
-        return handleCreateClient(req, env);
-      }
-      const cliUpdate = url.pathname.match(/^\/admin\/clients\/(\d+)$/);
-      if (cliUpdate && req.method === "POST") {
-        return handleUpdateClient(parseInt(cliUpdate[1], 10), req, env);
-      }
-      if (url.pathname === "/admin/invoices" && req.method === "POST") {
-        return handleCreateInvoice(req, env);
-      }
-      const sendMatch = url.pathname.match(/^\/admin\/invoices\/(\d+)\/send$/);
-      if (sendMatch && req.method === "POST") {
-        return handleSendInvoice(parseInt(sendMatch[1], 10), env);
-      }
-      const voidMatch = url.pathname.match(/^\/admin\/invoices\/(\d+)\/void$/);
-      if (voidMatch && req.method === "POST") {
-        return handleVoidInvoice(parseInt(voidMatch[1], 10), env);
-      }
-    }
-    return new Response("Not found", { status: 404 });
+    return withSecurityHeaders(await route(req, env, ctx));
   },
 };
+
+async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(req.url);
+  // CORS preflight for browser POSTs from signaladvise.com
+  if (req.method === "OPTIONS") {
+    return withSiteOrigin(new Response(null, {
+      status: 204,
+      headers: corsHeaders(),
+    }), req);
+  }
+  if (url.pathname === "/u" || url.pathname === "/u/") {
+    return handleUnsubscribe(url, req, env);
+  }
+  const openMatch = url.pathname.match(/^\/o\/([a-f0-9]{32})\.gif$/);
+  if (openMatch) {
+    return handleOpenPixel(openMatch[1], env);
+  }
+  if (url.pathname === "/health") {
+    return new Response("ok", { status: 200 });
+  }
+  // --- Client portal (magic-link auth, read-only dashboard) ---
+  if (url.pathname === "/portal" || url.pathname.startsWith("/portal/")) {
+    return handlePortal(req, env);
+  }
+  if (url.pathname === "/webhook/resend" && req.method === "POST") {
+    return handleResendWebhook(req, env);
+  }
+  if (url.pathname === "/audit" && req.method === "POST") {
+    return withSiteOrigin(await handleAuditIntake(req, env), req);
+  }
+  if (url.pathname.startsWith("/upload/")) {
+    const token = url.pathname.slice("/upload/".length);
+    if (req.method === "GET") return serveUploadPage(token, env);
+    if (req.method === "POST") return handleUploadSubmission(token, req, env);
+  }
+  // --- Billing: public invoice view + pay redirect ---
+  const viewMatch = url.pathname.match(/^\/i\/([a-f0-9]{32})$/);
+  if (viewMatch && req.method === "GET") {
+    return serveInvoicePage(viewMatch[1], env);
+  }
+  const payMatch = url.pathname.match(/^\/i\/([a-f0-9]{32})\/pay$/);
+  if (payMatch) {
+    return handlePayInvoice(payMatch[1], env);
+  }
+  // --- Billing: Stripe webhook (no admin auth — uses HMAC) ---
+  if (url.pathname === "/webhook/stripe" && req.method === "POST") {
+    return handleStripeWebhook(req, env);
+  }
+  // --- Admin UI (cookie-auth, browser-friendly) ---
+  if (url.pathname === "/admin/ui" || url.pathname.startsWith("/admin/ui/")) {
+    return handleAdminUi(req, env);
+  }
+  if (url.pathname.startsWith("/admin/")) {
+    const secret = req.headers.get("x-admin-secret");
+    if (!env.ADMIN_SECRET || !secret || !safeEqual(secret, env.ADMIN_SECRET)) {
+      return new Response("forbidden", { status: 403 });
+    }
+    if (url.pathname === "/admin/tick") {
+      ctx.waitUntil(tick(env, { ignoreWindow: true }));
+      return new Response("tick triggered", { status: 202 });
+    }
+    if (url.pathname === "/admin/poll") {
+      ctx.waitUntil(pollInbound(env));
+      return new Response("poll triggered", { status: 202 });
+    }
+    if (url.pathname === "/admin/brief") {
+      ctx.waitUntil(runCallBrief(env));
+      return new Response("call brief triggered", { status: 202 });
+    }
+    const dlMatch = url.pathname.match(/^\/admin\/audit\/(\d+)\/download$/);
+    if (dlMatch) {
+      return serveAuditDownload(parseInt(dlMatch[1], 10), env);
+    }
+    // --- Billing admin ---
+    if (url.pathname === "/admin/clients" && req.method === "POST") {
+      return handleCreateClient(req, env);
+    }
+    const cliUpdate = url.pathname.match(/^\/admin\/clients\/(\d+)$/);
+    if (cliUpdate && req.method === "POST") {
+      return handleUpdateClient(parseInt(cliUpdate[1], 10), req, env);
+    }
+    if (url.pathname === "/admin/invoices" && req.method === "POST") {
+      return handleCreateInvoice(req, env);
+    }
+    const sendMatch = url.pathname.match(/^\/admin\/invoices\/(\d+)\/send$/);
+    if (sendMatch && req.method === "POST") {
+      return handleSendInvoice(parseInt(sendMatch[1], 10), env);
+    }
+    const voidMatch = url.pathname.match(/^\/admin\/invoices\/(\d+)\/void$/);
+    if (voidMatch && req.method === "POST") {
+      return handleVoidInvoice(parseInt(voidMatch[1], 10), env);
+    }
+  }
+  return new Response("Not found", { status: 404 });
+}
 
 async function tick(env: Env, opts: { ignoreWindow?: boolean } = {}): Promise<void> {
   if (!opts.ignoreWindow && !isInSendWindow(env)) return;
@@ -328,6 +335,7 @@ async function handleAuditIntake(req: Request, env: Env): Promise<Response> {
     email?: string;
     carrier?: string;
     notes?: string;
+    [TURNSTILE_FIELD]?: string;
   };
   let attached: UploadedFile | null = null;
   try {
@@ -343,6 +351,7 @@ async function handleAuditIntake(req: Request, env: Env): Promise<Response> {
         email: field("email"),
         carrier: field("carrier"),
         notes: field("notes"),
+        [TURNSTILE_FIELD]: field(TURNSTILE_FIELD),
       };
       attached = asUploadedFile(form.get("file"));
     } else {
@@ -350,6 +359,9 @@ async function handleAuditIntake(req: Request, env: Env): Promise<Response> {
     }
   } catch {
     return jsonResponse({ error: "bad request body" }, 400);
+  }
+  if (!(await verifyTurnstile(env, String(body[TURNSTILE_FIELD] ?? ""), ip))) {
+    return jsonResponse({ error: "bot check failed: refresh the page and try again" }, 403);
   }
   const first_name = String(body.first_name ?? "").trim().slice(0, 120);
   const company = String(body.company ?? "").trim().slice(0, 200);
@@ -361,6 +373,9 @@ async function handleAuditIntake(req: Request, env: Env): Promise<Response> {
   }
   if (attached && attached.size > MAX_UPLOAD_BYTES) {
     return jsonResponse({ error: "file too large (max 20MB)" }, 413);
+  }
+  if (attached && !uploadContentType(attached.name)) {
+    return jsonResponse({ error: "unsupported file type: send a PDF, image, CSV, or Excel file" }, 415);
   }
 
   // Generate a single-use upload token for this request.
@@ -377,7 +392,7 @@ async function handleAuditIntake(req: Request, env: Env): Promise<Response> {
   if (attached) {
     const row = await lookupAudit(env, uploadToken);
     if (!row) return jsonResponse({ error: "could not record request" }, 500);
-    await storeAuditUpload(env, row, attached);
+    await storeAuditUpload(env, row, attached); // fresh row: the claim cannot lose
     // Confirmation only: the bill is already in hand. No upload link: this
     // request's token was just consumed, so the link would show "already received".
     await sendEmail(env, {
@@ -440,6 +455,24 @@ interface AuditRow {
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
+// The types the forms offer. The stored content type comes from this map,
+// never from the browser, and anything else is refused.
+const UPLOAD_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  heic: "image/heic",
+  csv: "text/csv",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+function uploadContentType(filename: string): string | null {
+  const ext = filename.toLowerCase().split(".").pop() ?? "";
+  return UPLOAD_TYPES[ext] ?? null;
+}
+
 interface UploadedFile {
   name: string;
   size: number;
@@ -455,19 +488,33 @@ function asUploadedFile(v: unknown): UploadedFile | null {
 
 // Saves a bill to R2, marks the audit request uploaded, and notifies the
 // owner with a download link. Buffered (max 20MB) because R2 rejects
-// streams of unknown length.
-async function storeAuditUpload(env: Env, row: AuditRow, file: UploadedFile): Promise<void> {
+// streams of unknown length. Returns false when another upload already
+// claimed this request: the claim is one conditional UPDATE, so two
+// simultaneous uploads on one link cannot both get through.
+async function storeAuditUpload(env: Env, row: AuditRow, file: UploadedFile): Promise<boolean> {
+  const claim = await env.DB.prepare(
+    `UPDATE audit_requests SET uploaded_at = unixepoch() WHERE id = ?1 AND uploaded_at IS NULL`,
+  )
+    .bind(row.id)
+    .run();
+  if (!claim.meta.changes) return false;
   const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
   const r2Key = `audit-${row.id}/${Date.now()}-${cleanName}`;
-  await env.AUDIT_UPLOADS.put(r2Key, await file.arrayBuffer(), {
-    httpMetadata: { contentType: file.type || "application/octet-stream" },
-    customMetadata: {
-      auditId: String(row.id),
-      company: row.company,
-      email: row.email,
-      originalFilename: file.name,
-    },
-  });
+  try {
+    await env.AUDIT_UPLOADS.put(r2Key, await file.arrayBuffer(), {
+      httpMetadata: { contentType: uploadContentType(file.name) ?? "application/octet-stream" },
+      customMetadata: {
+        auditId: String(row.id),
+        company: row.company,
+        email: row.email,
+        originalFilename: file.name,
+      },
+    });
+  } catch (err) {
+    // Release the claim so the prospect can retry the same link.
+    await env.DB.prepare(`UPDATE audit_requests SET uploaded_at = NULL WHERE id = ?1`).bind(row.id).run();
+    throw err;
+  }
   await env.DB.prepare(
     `UPDATE audit_requests SET uploaded_at = unixepoch(), uploaded_filename = ?2,
        uploaded_size = ?3, r2_key = ?4, status = 'uploaded'
@@ -487,6 +534,7 @@ async function storeAuditUpload(env: Env, row: AuditRow, file: UploadedFile): Pr
       `Or from R2: bucket signal-audit-uploads, key ${r2Key}\n\n` +
       `Reply to ${row.email} with the marked-up version within one business day.`,
   );
+  return true;
 }
 
 async function lookupAudit(env: Env, token: string): Promise<AuditRow | null> {
@@ -534,7 +582,7 @@ function uploadPageHtml(opts: { token: string; firstName: string; expired?: bool
       <label class="drop" id="drop">
         <p><strong>Drop a file here, or click to browse</strong></p>
         <p class="hint">PDF, JPG, PNG, CSV, XLSX · max 20MB</p>
-        <input type="file" id="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.csv,.xlsx,.xls" required>
+        <input type="file" id="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.csv,.xlsx,.xls" required>
         <div id="fname" class="hint" style="margin-top:12px;color:#1a1f24"></div>
       </label>
       <button type="submit" id="submit" class="btn" disabled>Upload</button>
@@ -618,7 +666,12 @@ async function handleUploadSubmission(
   if (file.size > MAX_UPLOAD_BYTES) {
     return new Response("file too large", { status: 413 });
   }
-  await storeAuditUpload(env, row, file);
+  if (!uploadContentType(file.name)) {
+    return new Response("unsupported file type: send a PDF, image, CSV, or Excel file", { status: 415 });
+  }
+  if (!(await storeAuditUpload(env, row, file))) {
+    return new Response("already uploaded", { status: 409 });
+  }
 
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,

@@ -15,8 +15,9 @@ function get(path: string, cookie?: string): Request {
 
 describe("portal tokens", () => {
   it("exchanges a magic-link token for a session cookie", async () => {
-    const magic = await signToken(SECRET, { cid: 3, typ: "ml", exp: nowSec() + 900 });
-    const res = await handlePortal(get(`/portal/auth?t=${encodeURIComponent(magic)}`), env);
+    const magic = await signToken(SECRET, { cid: 3, typ: "ml", v: 0, exp: nowSec() + 900 });
+    const db = { prepare: () => ({ bind: () => ({ first: async () => ({ portal_session_version: 0 }) }) }) };
+    const res = await handlePortal(get(`/portal/auth?t=${encodeURIComponent(magic)}`), { ...env, DB: db } as unknown as Env);
     expect(res.status).toBe(302);
     expect(res.headers.get("set-cookie")).toMatch(/^sa_portal=/);
   });

@@ -10,7 +10,9 @@ import {
   nowSec,
   sendEmail,
   signToken,
+  TURNSTILE_FIELD,
   verifyToken,
+  verifyTurnstile,
 } from "./shared";
 
 const HOST = "https://api.signaladvise.com";
@@ -33,9 +35,9 @@ export async function handlePortal(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "") || "/portal";
 
-  if (path === "/portal" && req.method === "GET") return loginPage(null);
+  if (path === "/portal" && req.method === "GET") return loginPage(env, null);
   if (path === "/portal/login" && req.method === "POST") return handleLogin(req, env);
-  if (path === "/portal/signup" && req.method === "GET") return signupPage(null);
+  if (path === "/portal/signup" && req.method === "GET") return signupPage(env, null);
   if (path === "/portal/signup" && req.method === "POST") return handleSignup(req, env);
   if (path === "/portal/auth" && req.method === "GET") return handleAuth(url, env);
   if (path === "/portal/logout" && req.method === "POST") return logout();
@@ -58,30 +60,40 @@ async function handleLogin(req: Request, env: Env): Promise<Response> {
     .bind(ip)
     .first<{ n: number }>();
   if (recent && recent.n >= 5) {
-    return loginPage("Too many attempts. Wait 15 minutes and try again.");
+    return loginPage(env, "Too many attempts. Wait 15 minutes and try again.");
   }
   await env.DB.prepare(`INSERT INTO login_attempts (ip, outcome) VALUES (?1, 'portal_login')`)
     .bind(ip)
     .run();
 
   const form = await req.formData();
+  if (!(await verifyTurnstile(env, String(form.get(TURNSTILE_FIELD) ?? ""), ip))) {
+    return loginPage(env, BOT_CHECK_FAILED);
+  }
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   // Always respond the same way, whether or not the email matches a client.
   if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     const client = await env.DB.prepare(
-      `SELECT id, company_legal_name FROM clients WHERE lower(email) = ?1`,
+      `SELECT id, portal_session_version FROM clients WHERE lower(email) = ?1`,
     )
       .bind(email)
-      .first<{ id: number; company_legal_name: string }>();
+      .first<{ id: number; portal_session_version: number }>();
     if (client) {
-      await sendMagicLink(env, client.id, email);
+      await sendMagicLink(env, client.id, client.portal_session_version, email);
     }
   }
-  return loginPage("If that email is on file, a login link is on its way. Check your inbox.");
+  return loginPage(env, "If that email is on file, a login link is on its way. Check your inbox.");
 }
 
-async function sendMagicLink(env: Env, clientId: number, email: string): Promise<void> {
-  const token = await signToken(portalSecret(env), { cid: clientId, typ: TYP_MAGIC, exp: nowSec() + MAGIC_TTL });
+// `version` is the client's portal_session_version. Bumping it (admin UI,
+// "Sign out of portal") voids every outstanding link and session at once.
+async function sendMagicLink(env: Env, clientId: number, version: number, email: string): Promise<void> {
+  const token = await signToken(portalSecret(env), {
+    cid: clientId,
+    typ: TYP_MAGIC,
+    v: version,
+    exp: nowSec() + MAGIC_TTL,
+  });
   const link = `${HOST}/portal/auth?t=${encodeURIComponent(token)}`;
   // Best-effort: the login/signup responses are identical whether or not the
   // email matched a client (no account enumeration), so a Resend failure must
@@ -111,7 +123,7 @@ async function handleSignup(req: Request, env: Env): Promise<Response> {
     .bind(ip)
     .first<{ n: number }>();
   if (recent && recent.n >= 5) {
-    return signupPage("Too many attempts. Wait 15 minutes and try again.");
+    return signupPage(env, "Too many attempts. Wait 15 minutes and try again.");
   }
 
   const form = await req.formData();
@@ -119,7 +131,10 @@ async function handleSignup(req: Request, env: Env): Promise<Response> {
   const name = String(form.get("name") ?? "").trim().slice(0, 120);
   const email = String(form.get("email") ?? "").trim().toLowerCase().slice(0, 254);
   if (!company || !name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    return signupPage("Please fill in your company, your name, and a valid email.");
+    return signupPage(env, "Please fill in your company, your name, and a valid email.");
+  }
+  if (!(await verifyTurnstile(env, String(form.get(TURNSTILE_FIELD) ?? ""), ip))) {
+    return signupPage(env, BOT_CHECK_FAILED);
   }
 
   await env.DB.prepare(`INSERT INTO login_attempts (ip, outcome) VALUES (?1, 'signup')`)
@@ -128,12 +143,16 @@ async function handleSignup(req: Request, env: Env): Promise<Response> {
 
   // If the email is already on file, send a login link instead of creating a
   // duplicate. The response is identical either way (no account enumeration).
-  const existing = await env.DB.prepare(`SELECT id FROM clients WHERE lower(email) = ?1`)
+  const existing = await env.DB.prepare(
+    `SELECT id, portal_session_version FROM clients WHERE lower(email) = ?1`,
+  )
     .bind(email)
-    .first<{ id: number }>();
+    .first<{ id: number; portal_session_version: number }>();
   let clientId: number;
+  let version = 0;
   if (existing) {
     clientId = existing.id;
+    version = existing.portal_session_version;
   } else {
     const ins = await env.DB.prepare(
       `INSERT INTO clients (company_legal_name, signatory_name, email, status, notes)
@@ -154,17 +173,25 @@ async function handleSignup(req: Request, env: Env): Promise<Response> {
         `<p><a href="${HOST}/admin/ui/clients">Open admin portal</a></p>`,
     });
   }
-  await sendMagicLink(env, clientId, email);
-  return signupPage("Check your inbox — your secure login link is on its way.");
+  await sendMagicLink(env, clientId, version, email);
+  return signupPage(env, "Check your inbox — your secure login link is on its way.");
 }
 
 async function handleAuth(url: URL, env: Env): Promise<Response> {
   const token = url.searchParams.get("t") ?? "";
   const payload = await verifyToken(portalSecret(env), token);
-  if (!payload || typeof payload.cid !== "number" || payload.typ !== TYP_MAGIC) {
-    return loginPage("That login link is invalid or has expired. Request a new one.");
-  }
-  const session = await signToken(portalSecret(env), { cid: payload.cid, typ: TYP_SESSION, exp: nowSec() + SESSION_TTL });
+  const invalid = () => loginPage(env, "That login link is invalid or has expired. Request a new one.");
+  if (!payload || typeof payload.cid !== "number" || payload.typ !== TYP_MAGIC) return invalid();
+  const client = await env.DB.prepare(`SELECT portal_session_version FROM clients WHERE id = ?1`)
+    .bind(payload.cid)
+    .first<{ portal_session_version: number }>();
+  if (!client || client.portal_session_version !== payload.v) return invalid();
+  const session = await signToken(portalSecret(env), {
+    cid: payload.cid,
+    typ: TYP_SESSION,
+    v: payload.v,
+    exp: nowSec() + SESSION_TTL,
+  });
   return new Response(null, {
     status: 302,
     headers: {
@@ -184,28 +211,32 @@ function logout(): Response {
   });
 }
 
-async function sessionClientId(req: Request, env: Env): Promise<number | null> {
+async function sessionFromCookie(req: Request, env: Env): Promise<{ cid: number; v: unknown } | null> {
   const cookies = req.headers.get("cookie") ?? "";
   const m = cookies.match(/(?:^|;\s*)sa_portal=([^;]+)/);
   if (!m) return null;
   const payload = await verifyToken(portalSecret(env), decodeURIComponent(m[1]));
-  return payload && typeof payload.cid === "number" && payload.typ === TYP_SESSION ? payload.cid : null;
+  return payload && typeof payload.cid === "number" && payload.typ === TYP_SESSION
+    ? { cid: payload.cid, v: payload.v }
+    : null;
 }
 
 // ---------- dashboard ----------
 
 async function dashboard(req: Request, env: Env): Promise<Response> {
-  const cid = await sessionClientId(req, env);
-  if (!cid) {
+  const session = await sessionFromCookie(req, env);
+  if (!session) {
     return new Response(null, { status: 302, headers: { Location: `${HOST}/portal` } });
   }
+  const cid = session.cid;
 
   const client = await env.DB.prepare(
-    `SELECT id, company_legal_name FROM clients WHERE id = ?1`,
+    `SELECT id, company_legal_name, portal_session_version FROM clients WHERE id = ?1`,
   )
     .bind(cid)
-    .first<{ id: number; company_legal_name: string }>();
-  if (!client) return logout();
+    .first<{ id: number; company_legal_name: string; portal_session_version: number }>();
+  // Unknown client, or signed out everywhere since this session was issued.
+  if (!client || client.portal_session_version !== session.v) return logout();
 
   const contractsRs = await env.DB.prepare(
     `SELECT provider, service_type, monthly_spend_cents, contract_expiration
@@ -279,7 +310,7 @@ async function dashboard(req: Request, env: Env): Promise<Response> {
 
 // ---------- views ----------
 
-function loginPage(flash: string | null): Response {
+function loginPage(env: Env, flash: string | null): Response {
   const msg = flash ? `<div class="flash">${esc(flash)}</div>` : "";
   const body = `
     <div class="login">
@@ -289,6 +320,7 @@ function loginPage(flash: string | null): Response {
       ${msg}
       <form method="POST" action="/portal/login">
         <input type="email" name="email" placeholder="you@company.com" required autofocus>
+        ${turnstileWidget(env)}
         <button type="submit">Send my login link</button>
       </form>
       <p class="alt">New here? <a href="/portal/signup">Create your account</a></p>
@@ -296,7 +328,7 @@ function loginPage(flash: string | null): Response {
   return html(shell("Sign in", body));
 }
 
-function signupPage(flash: string | null): Response {
+function signupPage(env: Env, flash: string | null): Response {
   const msg = flash ? `<div class="flash">${esc(flash)}</div>` : "";
   const body = `
     <div class="login">
@@ -308,12 +340,22 @@ function signupPage(flash: string | null): Response {
         <input type="text" name="company" placeholder="Company legal name" maxlength="200" required autofocus>
         <input type="text" name="name" placeholder="Your name" maxlength="120" required>
         <input type="email" name="email" placeholder="you@company.com" required>
+        ${turnstileWidget(env)}
         <button type="submit">Create account</button>
       </form>
       <p class="alt">Already have an account? <a href="/portal">Sign in</a></p>
     </div>`;
   return html(shell("Create account", body));
 }
+
+// Cloudflare Turnstile widget; renders nothing until TURNSTILE_SITE_KEY is set.
+function turnstileWidget(env: Env): string {
+  if (!env.TURNSTILE_SITE_KEY) return "";
+  return `<div class="cf-turnstile" data-sitekey="${esc(env.TURNSTILE_SITE_KEY)}"></div>` +
+    `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`;
+}
+
+const BOT_CHECK_FAILED = "Please verify you are not a bot and try again.";
 
 function shell(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head>
@@ -357,6 +399,7 @@ function shell(title: string, body: string): string {
   .login .sub{font-size:14px;color:#7a7067;margin:8px 0 20px}
   .login input{width:100%;padding:11px 13px;border:1px solid #ddd5c2;border-radius:6px;font-size:15px;margin-bottom:12px}
   .login input:focus{outline:none;border-color:#c9462c}
+  .login .cf-turnstile{margin-bottom:12px}
   .login button{width:100%;padding:12px;background:#c9462c;color:#fff;border:0;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer}
   .login button:hover{background:#1a1f24}
   .login .alt{font-size:13px;color:#7a7067;margin:16px 0 0;text-align:center}

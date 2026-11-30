@@ -86,6 +86,59 @@ export async function verifyToken(
   }
 }
 
+// ---------- response security headers ----------
+//
+// Applied to every worker response in index.ts. Worker pages load nothing
+// from other origins except the Turnstile widget, and use inline <style> and
+// <script>, hence 'unsafe-inline'. frame-ancestors/X-Frame-Options stop
+// another site from framing the portal, invoice, or pay pages.
+export const SECURITY_HEADERS: Record<string, string> = {
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  "content-security-policy":
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; " +
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src https://challenges.cloudflare.com; " +
+    "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+export function withSecurityHeaders(res: Response): Response {
+  const out = new Response(res.body, res); // headers may be immutable on the original
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    if (!out.headers.has(k)) out.headers.set(k, v);
+  }
+  return out;
+}
+
+// ---------- Turnstile (bot check on open forms) ----------
+//
+// Enforced only once TURNSTILE_SECRET_KEY is set, so deploying this code
+// before the Cloudflare widget exists does not lock everyone out. Once set,
+// a missing or failed token is rejected.
+export const TURNSTILE_FIELD = "cf-turnstile-response";
+
+export async function verifyTurnstile(env: Env, token: string, ip: string): Promise<boolean> {
+  if (!env.TURNSTILE_SECRET_KEY) return true;
+  if (!token) return false;
+  try {
+    const body = new FormData();
+    body.set("secret", env.TURNSTILE_SECRET_KEY);
+    body.set("response", token);
+    if (ip && ip !== "unknown") body.set("remoteip", ip);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body,
+    });
+    const data = (await res.json()) as { success?: boolean };
+    return data.success === true;
+  } catch (err) {
+    console.error("turnstile verify failed", err);
+    return false;
+  }
+}
+
 // ---------- svix webhook verification (Resend) ----------
 
 const SVIX_TOLERANCE_SECONDS = 300; // reject replays older/newer than 5 minutes

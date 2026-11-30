@@ -67,6 +67,8 @@ export async function handleAdminUi(req: Request, env: Env): Promise<Response> {
   if (cliEdit && req.method === "POST") return await handleClientEditSubmit(parseInt(cliEdit[1], 10), req, env);
   const cliStatus = path.match(/^\/clients\/(\d+)\/status$/);
   if (cliStatus && req.method === "POST") return await handleClientStatusToggle(parseInt(cliStatus[1], 10), req, env);
+  const cliSignout = path.match(/^\/clients\/(\d+)\/portal-signout$/);
+  if (cliSignout && req.method === "POST") return await handlePortalSignout(parseInt(cliSignout[1], 10), req, env);
 
   const auditDl = path.match(/^\/audit\/(\d+)\/download$/);
   if (auditDl && req.method === "GET") return await serveAuditDownload(parseInt(auditDl[1], 10), env);
@@ -597,6 +599,10 @@ async function serveClientDetail(clientId: number, env: Env): Promise<Response> 
           <form method="POST" action="/admin/ui/clients/${client.id}/status" style="display:inline;margin-left:8px">
             <button class="btn secondary" style="padding:3px 10px;font-size:12px">Mark ${client.status === "prospect" ? "active" : "prospect"}</button>
           </form>
+          <form method="POST" action="/admin/ui/clients/${client.id}/portal-signout" style="display:inline;margin-left:8px"
+                onsubmit="return confirm('Sign this client out of the portal on every device? Unused login links stop working too.')">
+            <button class="btn secondary" style="padding:3px 10px;font-size:12px">Sign out of portal</button>
+          </form>
         </div>
         <div class="label-cell">Signatory</div><div>${esc(client.signatory_name) || "—"}${client.signatory_title ? ", " + esc(client.signatory_title) : ""}</div>
         <div class="label-cell">Email</div><div><a href="mailto:${esc(client.email)}">${esc(client.email)}</a></div>
@@ -624,6 +630,18 @@ async function handleClientStatusToggle(clientId: number, req: Request, env: Env
     `UPDATE clients
         SET status = CASE status WHEN 'prospect' THEN 'active' ELSE 'prospect' END,
             updated_at = unixepoch()
+      WHERE id = ?1`,
+  )
+    .bind(clientId)
+    .run();
+  return Response.redirect(new URL(req.url).origin + `/admin/ui/clients/${clientId}`, 302);
+}
+
+// Voids every portal session and unused login link for this client (for
+// example when one of their staff leaves). See portal.ts sendMagicLink.
+async function handlePortalSignout(clientId: number, req: Request, env: Env): Promise<Response> {
+  await env.DB.prepare(
+    `UPDATE clients SET portal_session_version = portal_session_version + 1, updated_at = unixepoch()
       WHERE id = ?1`,
   )
     .bind(clientId)
