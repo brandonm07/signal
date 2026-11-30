@@ -1,0 +1,31 @@
+---
+import Base from '../layouts/Base.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+---
+
+<Base
+  title="Page not found | Signal Advisory"
+  description="This page does not exist. Start from the homepage, read common questions, or send one bill for a free review."
+>
+  <Nav />
+
+  <section class="container mx-auto max-w-3xl px-6 pb-24 pt-24 md:px-10 md:pt-32">
+    <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">Page not found</p>
+    <h1 class="display text-3xl font-light leading-[1.15] md:text-5xl">
+      That page is not here.
+      <em class="text-signal not-italic font-medium">The savings still are.</em>
+    </h1>
+    <p class="mt-8 text-lg leading-relaxed text-ink/75">
+      The link may be old or mistyped. Here is where most people are headed:
+    </p>
+    <ul class="mt-6 flex flex-col gap-3 text-base">
+      <li><a href="/" class="underline hover:text-signal">Homepage</a></li>
+      <li><a href="/audit" class="underline hover:text-signal">Free bill review</a></li>
+      <li><a href="/faq" class="underline hover:text-signal">Common questions</a></li>
+      <li><a href="/blog" class="underline hover:text-signal">Insights</a></li>
+    </ul>
+  </section>
+
+  <Footer />
+</Base>

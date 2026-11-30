@@ -67,6 +67,11 @@ export async function handleAdminUi(req: Request, env: Env): Promise<Response> {
   if (cliEdit && req.method === "POST") return await handleClientEditSubmit(parseInt(cliEdit[1], 10), req, env);
   const cliStatus = path.match(/^\/clients\/(\d+)\/status$/);
   if (cliStatus && req.method === "POST") return await handleClientStatusToggle(parseInt(cliStatus[1], 10), req, env);
+  const cliSignout = path.match(/^\/clients\/(\d+)\/portal-signout$/);
+  if (cliSignout && req.method === "POST") return await handlePortalSignout(parseInt(cliSignout[1], 10), req, env);
+
+  const auditDl = path.match(/^\/audit\/(\d+)\/download$/);
+  if (auditDl && req.method === "GET") return await serveAuditDownload(parseInt(auditDl[1], 10), env);
 
   if (path === "/contracts") return await serveContractList(env, url.searchParams.get("flash"));
   if (path === "/contracts/new" && req.method === "GET") return await serveContractNewForm(env, url.searchParams.get("err"));
@@ -594,6 +599,10 @@ async function serveClientDetail(clientId: number, env: Env): Promise<Response> 
           <form method="POST" action="/admin/ui/clients/${client.id}/status" style="display:inline;margin-left:8px">
             <button class="btn secondary" style="padding:3px 10px;font-size:12px">Mark ${client.status === "prospect" ? "active" : "prospect"}</button>
           </form>
+          <form method="POST" action="/admin/ui/clients/${client.id}/portal-signout" style="display:inline;margin-left:8px"
+                onsubmit="return confirm('Sign this client out of the portal on every device? Unused login links stop working too.')">
+            <button class="btn secondary" style="padding:3px 10px;font-size:12px">Sign out of portal</button>
+          </form>
         </div>
         <div class="label-cell">Signatory</div><div>${esc(client.signatory_name) || "—"}${client.signatory_title ? ", " + esc(client.signatory_title) : ""}</div>
         <div class="label-cell">Email</div><div><a href="mailto:${esc(client.email)}">${esc(client.email)}</a></div>
@@ -621,6 +630,18 @@ async function handleClientStatusToggle(clientId: number, req: Request, env: Env
     `UPDATE clients
         SET status = CASE status WHEN 'prospect' THEN 'active' ELSE 'prospect' END,
             updated_at = unixepoch()
+      WHERE id = ?1`,
+  )
+    .bind(clientId)
+    .run();
+  return Response.redirect(new URL(req.url).origin + `/admin/ui/clients/${clientId}`, 302);
+}
+
+// Voids every portal session and unused login link for this client (for
+// example when one of their staff leaves). See portal.ts sendMagicLink.
+async function handlePortalSignout(clientId: number, req: Request, env: Env): Promise<Response> {
+  await env.DB.prepare(
+    `UPDATE clients SET portal_session_version = portal_session_version + 1, updated_at = unixepoch()
       WHERE id = ?1`,
   )
     .bind(clientId)
@@ -1268,4 +1289,28 @@ function todayInTzCC(tz: string): string {
   const m = parts.find((p) => p.type === "month")?.value;
   const d = parts.find((p) => p.type === "day")?.value;
   return `${y}-${m}-${d}`;
+}
+
+// Streams an uploaded bill. Shared by the admin UI (cookie session) and the
+// header-authed /admin/audit/:id/download API route.
+export async function serveAuditDownload(auditId: number, env: Env): Promise<Response> {
+  const row = await env.DB.prepare(
+    `SELECT r2_key, uploaded_filename FROM audit_requests WHERE id = ?1`,
+  )
+    .bind(auditId)
+    .first<{ r2_key: string | null; uploaded_filename: string | null }>();
+  if (!row || !row.r2_key) return new Response("not found", { status: 404 });
+  const obj = await env.AUDIT_UPLOADS.get(row.r2_key);
+  if (!obj) return new Response("file missing", { status: 410 });
+  const filename = row.uploaded_filename || "invoice";
+  // RFC 5987: ASCII fallback (strip control/quote/path chars) + UTF-8 encoded
+  // form, so a crafted filename can't break out of the header.
+  const asciiName = filename.replace(/[^\w.\-]/g, "_");
+  const utf8Name = encodeURIComponent(filename);
+  return new Response(obj.body, {
+    headers: {
+      "content-type": obj.httpMetadata?.contentType || "application/octet-stream",
+      "content-disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${utf8Name}`,
+    },
+  });
 }

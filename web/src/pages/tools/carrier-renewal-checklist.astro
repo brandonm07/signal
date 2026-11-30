@@ -77,7 +77,8 @@ const sections = [
     </p>
     <div class="mt-8 flex flex-wrap gap-4 print:hidden">
       <button
-        onclick="window.print()"
+        type="button"
+        data-print
         class="inline-block rounded-sm bg-signal px-6 py-3 text-sm font-semibold text-paper hover:bg-ink transition-colors"
       >
         Print or save as PDF
@@ -142,3 +143,8 @@ const sections = [
     a { text-decoration: none; color: black !important; }
   }
 </style>
+
+<script>
+  // Bundled (not an inline onclick) so the site's Content-Security-Policy allows it.
+  document.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));
+</script>

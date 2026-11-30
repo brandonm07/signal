@@ -3,13 +3,15 @@ import Base from '../../layouts/Base.astro';
 import Nav from '../../components/Nav.astro';
 import Footer from '../../components/Footer.astro';
 
-const title = '5 Line Items Hiding on Your Carrier Invoice (And What They Actually Are) — Signal Advisory';
+const title = '5 Hidden Line Items on Your Carrier Invoice | Signal Advisory';
 const description = 'Regulatory Recovery Fee, Cost Assessment Charge, Property Tax Allotment. They look like taxes. They are not. Here is what they are and how to remove them.';
 const articleSchema = {
   "@context": "https://schema.org",
   "@type": "Article",
   "headline": "5 line items hiding on your carrier invoice",
   "datePublished": "2026-05-11",
+  "dateModified": "2026-05-11",
+  "image": "https://signaladvise.com/og-image.jpg",
   "author": { "@type": "Organization", "name": "Signal Advisory" },
   "publisher": {
     "@type": "Organization",
@@ -20,7 +22,7 @@ const articleSchema = {
 };
 ---
 
-<Base title={title} description={description}>
+<Base title={title} description={description} ogType="article">
   <Nav />
   <script type="application/ld+json" set:html={JSON.stringify(articleSchema)} />
 

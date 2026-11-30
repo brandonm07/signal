@@ -56,6 +56,9 @@ JITTER_MAX_SECONDS = "30"
 CALENDLY_URL = "https://calendly.com/signaladvise-info/30min"
 GMAIL_USER = "brandon@signaladvise.com"
 DRAFT_MODE = "1"          # 1 = create drafts (human review), 0 = auto-send
+# Cloudflare Turnstile site key (public). Empty = no bot check widget. Set it
+# with the TURNSTILE_SECRET_KEY secret and web/src/pages/audit.astro.
+TURNSTILE_SITE_KEY = ""
 
 # Secrets (set via `wrangler secret put <NAME>`):
 #   RESEND_API_KEY
@@ -63,3 +66,4 @@ DRAFT_MODE = "1"          # 1 = create drafts (human review), 0 = auto-send
 #   GMAIL_CLIENT_ID
 #   GMAIL_CLIENT_SECRET
 #   GMAIL_REFRESH_TOKEN
+#   TURNSTILE_SECRET_KEY   (optional; turns on the bot check)

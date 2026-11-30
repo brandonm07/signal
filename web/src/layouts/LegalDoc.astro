@@ -34,7 +34,7 @@ const { frontmatter } = Astro.props;
             Download .md
           </a>
         )}
-        <button onclick="window.print()" class="text-sm rounded-sm bg-ink px-4 py-2 text-paper hover:bg-signal">
+        <button type="button" data-print class="text-sm rounded-sm bg-ink px-4 py-2 text-paper hover:bg-signal">
           Print / Save as PDF
         </button>
       </div>
@@ -134,3 +134,8 @@ const { frontmatter } = Astro.props;
     @page { margin: 0.75in; }
   }
 </style>
+
+<script>
+  // Bundled (not an inline onclick) so the site's Content-Security-Policy allows it.
+  document.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));
+</script>

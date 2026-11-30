@@ -34,6 +34,10 @@ export interface Env {
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
   STRIPE_PUBLISHABLE_KEY?: string;
+  // Cloudflare Turnstile. Site key is public ([vars]); secret via
+  // wrangler secret put TURNSTILE_SECRET_KEY. Unset = bot check off.
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
 }
 
 export interface Lead {

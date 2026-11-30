@@ -3,13 +3,15 @@ import Base from '../../layouts/Base.astro';
 import Nav from '../../components/Nav.astro';
 import Footer from '../../components/Footer.astro';
 
-const title = 'How to Negotiate a Carrier Renewal (Without a Quota in the Room) — Signal Advisory';
+const title = 'How to Negotiate a Carrier Renewal | Signal Advisory';
 const description = 'A buyer-side playbook for negotiating telecom renewals with Spectrum, AT&T, Lumen, or any carrier. What to do at 9 months, 6 months, and 90 days out.';
 const articleSchema = {
   "@context": "https://schema.org",
   "@type": "Article",
   "headline": "How to negotiate a carrier renewal (without a quota in the room)",
   "datePublished": "2026-05-11",
+  "dateModified": "2026-05-11",
+  "image": "https://signaladvise.com/og-image.jpg",
   "author": { "@type": "Organization", "name": "Signal Advisory" },
   "publisher": {
     "@type": "Organization",
@@ -20,7 +22,7 @@ const articleSchema = {
 };
 ---
 
-<Base title={title} description={description}>
+<Base title={title} description={description} ogType="article">
   <Nav />
   <script type="application/ld+json" set:html={JSON.stringify(articleSchema)} />
 

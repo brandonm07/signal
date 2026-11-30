@@ -96,6 +96,7 @@ Plain config lives in `worker/wrangler.toml` `[vars]`. Secrets are set with
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Billing |
 | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | Reply polling + drafts |
 | `ANTHROPIC_API_KEY` | Reply classification + lead scoring |
+| `TURNSTILE_SECRET_KEY` | Bot check on `/audit`, portal login + signup (off until set) |
 
 Never put a secret in `[vars]` or in code.
 
