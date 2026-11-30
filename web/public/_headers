@@ -3,13 +3,18 @@
 # /audit. style-src needs 'unsafe-inline' for Astro's inline <style> blocks.
 # JSON-LD <script type="application/ld+json"> is data, not script, so CSP
 # does not block it.
+# Cloudflare injects two scripts at the edge, after our build: the Web
+# Analytics beacon (static.cloudflareinsights.com, reports to
+# cloudflareinsights.com) and an inline bot-detection snippet whose content
+# changes per request, so it cannot be hashed. Hence 'unsafe-inline' in
+# script-src. The site has no user-generated content to inject into.
 /*
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.signaladvise.com; frame-src https://challenges.cloudflare.com; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.signaladvise.com https://cloudflareinsights.com; frame-src https://challenges.cloudflare.com; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
 
 # Fonts never change at a given URL; let browsers keep them.
 /fonts/*.woff2
