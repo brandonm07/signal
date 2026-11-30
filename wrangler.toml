@@ -8,4 +8,4 @@ command = "cd web && pnpm install --frozen-lockfile && pnpm run build"
 
 [assets]
 directory = "./web/dist"
-not_found_handling = "single-page-application"
+not_found_handling = "404-page"

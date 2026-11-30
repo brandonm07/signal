@@ -68,6 +68,9 @@ export async function handleAdminUi(req: Request, env: Env): Promise<Response> {
   const cliStatus = path.match(/^\/clients\/(\d+)\/status$/);
   if (cliStatus && req.method === "POST") return await handleClientStatusToggle(parseInt(cliStatus[1], 10), req, env);
 
+  const auditDl = path.match(/^\/audit\/(\d+)\/download$/);
+  if (auditDl && req.method === "GET") return await serveAuditDownload(parseInt(auditDl[1], 10), env);
+
   if (path === "/contracts") return await serveContractList(env, url.searchParams.get("flash"));
   if (path === "/contracts/new" && req.method === "GET") return await serveContractNewForm(env, url.searchParams.get("err"));
   if (path === "/contracts/new" && req.method === "POST") return await handleContractNewSubmit(req, env);
@@ -1268,4 +1271,28 @@ function todayInTzCC(tz: string): string {
   const m = parts.find((p) => p.type === "month")?.value;
   const d = parts.find((p) => p.type === "day")?.value;
   return `${y}-${m}-${d}`;
+}
+
+// Streams an uploaded bill. Shared by the admin UI (cookie session) and the
+// header-authed /admin/audit/:id/download API route.
+export async function serveAuditDownload(auditId: number, env: Env): Promise<Response> {
+  const row = await env.DB.prepare(
+    `SELECT r2_key, uploaded_filename FROM audit_requests WHERE id = ?1`,
+  )
+    .bind(auditId)
+    .first<{ r2_key: string | null; uploaded_filename: string | null }>();
+  if (!row || !row.r2_key) return new Response("not found", { status: 404 });
+  const obj = await env.AUDIT_UPLOADS.get(row.r2_key);
+  if (!obj) return new Response("file missing", { status: 410 });
+  const filename = row.uploaded_filename || "invoice";
+  // RFC 5987: ASCII fallback (strip control/quote/path chars) + UTF-8 encoded
+  // form, so a crafted filename can't break out of the header.
+  const asciiName = filename.replace(/[^\w.\-]/g, "_");
+  const utf8Name = encodeURIComponent(filename);
+  return new Response(obj.body, {
+    headers: {
+      "content-type": obj.httpMetadata?.contentType || "application/octet-stream",
+      "content-disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${utf8Name}`,
+    },
+  });
 }

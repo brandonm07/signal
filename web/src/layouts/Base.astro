@@ -6,6 +6,7 @@ interface Props {
   description?: string;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   canonical?: string;
+  ogType?: 'website' | 'article';
 }
 
 const {
@@ -13,6 +14,7 @@ const {
   description = 'Independent technology broker in Kansas City. We audit and renegotiate business telecom, internet, cloud, phone, and mobile contracts to reduce cost and consolidate vendors.',
   jsonLd,
   canonical,
+  ogType = 'website',
 } = Astro.props;
 
 const extraJsonLd = jsonLd
@@ -25,7 +27,8 @@ const extraJsonLd = jsonLd
 // production origin so preview deploys (*.pages.dev) point Google back
 // to signaladvise.com.
 const PROD_ORIGIN = 'https://signaladvise.com';
-const rawPath = Astro.url.pathname;
+// With build.format 'file' the build-time path is /faq.html; the live URL is /faq.
+const rawPath = Astro.url.pathname.replace(/(?:\/index)?\.html$/, '') || '/';
 const normalizedPath =
   rawPath !== '/' && rawPath.endsWith('/') ? rawPath.slice(0, -1) : rawPath;
 const canonicalUrl = canonical ?? `${PROD_ORIGIN}${normalizedPath}`;
@@ -48,7 +51,7 @@ const canonicalUrl = canonical ?? `${PROD_ORIGIN}${normalizedPath}`;
       rel="stylesheet"
     />
     <!-- Open Graph -->
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={ogType} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonicalUrl} />

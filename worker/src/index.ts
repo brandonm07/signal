@@ -23,7 +23,7 @@ import {
   handlePayInvoice,
   handleStripeWebhook,
 } from "./invoices";
-import { handleAdminUi } from "./admin-ui";
+import { handleAdminUi, serveAuditDownload } from "./admin-ui";
 import { handlePortal } from "./portal";
 import { runCallBrief } from "./callbrief";
 
@@ -121,7 +121,7 @@ export default {
       }
       const dlMatch = url.pathname.match(/^\/admin\/audit\/(\d+)\/download$/);
       if (dlMatch) {
-        return handleAdminDownload(parseInt(dlMatch[1], 10), env);
+        return serveAuditDownload(parseInt(dlMatch[1], 10), env);
       }
       // --- Billing admin ---
       if (url.pathname === "/admin/clients" && req.method === "POST") {
@@ -378,14 +378,15 @@ async function handleAuditIntake(req: Request, env: Env): Promise<Response> {
     const row = await lookupAudit(env, uploadToken);
     if (!row) return jsonResponse({ error: "could not record request" }, 500);
     await storeAuditUpload(env, row, attached);
-    // Confirmation only: the bill is already in hand, so no link to chase.
+    // Confirmation only: the bill is already in hand. No upload link: this
+    // request's token was just consumed, so the link would show "already received".
     await sendEmail(env, {
       to: email,
       subject: `We received your bill`,
       text:
         `Hi ${first_name},\n\n` +
         `Thanks, we have your bill (${attached.name}). You will get the marked-up version back within one business day.\n\n` +
-        `If you have another bill to add, use this secure link (single-use, expires in 7 days):\n${uploadUrl}\n\n` +
+        `Have another bill to add? Just reply to this email and attach it.\n\n` +
         `Signal Advisory\ninfo@signaladvise.com · 816.355.3350`,
     });
     return jsonResponse({ ok: true, uploaded: true }, 200);
@@ -474,7 +475,7 @@ async function storeAuditUpload(env: Env, row: AuditRow, file: UploadedFile): Pr
   )
     .bind(row.id, file.name, file.size, r2Key)
     .run();
-  const downloadUrl = `https://api.signaladvise.com/admin/audit/${row.id}/download`;
+  const downloadUrl = `https://api.signaladvise.com/admin/ui/audit/${row.id}/download`;
   await notifyOwner(
     env,
     `Bill received: ${row.company} (${row.first_name})`,
@@ -482,7 +483,7 @@ async function storeAuditUpload(env: Env, row: AuditRow, file: UploadedFile): Pr
       `Filename: ${file.name}\n` +
       `Size: ${Math.round(file.size / 1024)} KB\n` +
       `Type: ${file.type || "unknown"}\n\n` +
-      `Download (requires admin secret):\n${downloadUrl}\n\n` +
+      `Download (sign in to the admin UI first):\n${downloadUrl}\n\n` +
       `Or from R2: bucket signal-audit-uploads, key ${r2Key}\n\n` +
       `Reply to ${row.email} with the marked-up version within one business day.`,
   );
@@ -629,28 +630,6 @@ function jsonResponse(data: unknown, status: number): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: { "content-type": "application/json", ...corsHeaders() },
-  });
-}
-
-async function handleAdminDownload(auditId: number, env: Env): Promise<Response> {
-  const row = await env.DB.prepare(
-    `SELECT r2_key, uploaded_filename FROM audit_requests WHERE id = ?1`,
-  )
-    .bind(auditId)
-    .first<{ r2_key: string | null; uploaded_filename: string | null }>();
-  if (!row || !row.r2_key) return new Response("not found", { status: 404 });
-  const obj = await env.AUDIT_UPLOADS.get(row.r2_key);
-  if (!obj) return new Response("file missing", { status: 410 });
-  const filename = row.uploaded_filename || "invoice";
-  // RFC 5987: ASCII fallback (strip control/quote/path chars) + UTF-8 encoded
-  // form, so a crafted filename can't break out of the header.
-  const asciiName = filename.replace(/[^\w.\-]/g, "_");
-  const utf8Name = encodeURIComponent(filename);
-  return new Response(obj.body, {
-    headers: {
-      "content-type": obj.httpMetadata?.contentType || "application/octet-stream",
-      "content-disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${utf8Name}`,
-    },
   });
 }
 

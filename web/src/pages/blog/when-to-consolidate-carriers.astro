@@ -3,20 +3,22 @@ import Base from '../../layouts/Base.astro';
 import Nav from '../../components/Nav.astro';
 import Footer from '../../components/Footer.astro';
 
-const title = 'When to Consolidate Carriers: A Buyer-Side Framework for IT Teams Managing 4+ Providers — Signal Advisory';
+const title = 'When to Consolidate Carriers | Signal Advisory';
 const description = 'How to decide whether to consolidate multiple carrier vendors into one, when to stay diversified, and how to negotiate the consolidation without losing leverage.';
 const articleSchema = {
   "@context": "https://schema.org",
   "@type": "Article",
   "headline": "When to consolidate carriers: a buyer-side framework",
   "datePublished": "2026-05-12",
+  "dateModified": "2026-05-12",
+  "image": "https://signaladvise.com/og-image.jpg",
   "author": { "@type": "Organization", "name": "Signal Advisory" },
   "publisher": { "@type": "Organization", "name": "Signal Advisory", "logo": { "@type": "ImageObject", "url": "https://signaladvise.com/email-icon.png" } },
   "mainEntityOfPage": "https://signaladvise.com/blog/when-to-consolidate-carriers"
 };
 ---
 
-<Base title={title} description={description}>
+<Base title={title} description={description} ogType="article">
   <Nav />
   <script type="application/ld+json" set:html={JSON.stringify(articleSchema)} />
 

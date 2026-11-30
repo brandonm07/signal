@@ -17,6 +17,11 @@ const HOST = "https://api.signaladvise.com";
 const COOKIE = "sa_portal";
 const MAGIC_TTL = 15 * 60; // seconds
 const SESSION_TTL = 7 * 24 * 60 * 60; // seconds
+// Token types: a magic link may only be exchanged for a session, and a
+// session may only be used as the cookie. Without this, a session could be
+// replayed at /portal/auth to mint itself a fresh 7 days, forever.
+const TYP_MAGIC = "ml";
+const TYP_SESSION = "s";
 
 // Dedicated HMAC key for portal sessions/magic links, falling back to
 // ADMIN_SECRET until PORTAL_SIGNING_SECRET is set.
@@ -33,7 +38,7 @@ export async function handlePortal(req: Request, env: Env): Promise<Response> {
   if (path === "/portal/signup" && req.method === "GET") return signupPage(null);
   if (path === "/portal/signup" && req.method === "POST") return handleSignup(req, env);
   if (path === "/portal/auth" && req.method === "GET") return handleAuth(url, env);
-  if (path === "/portal/logout") return logout();
+  if (path === "/portal/logout" && req.method === "POST") return logout();
   if (path === "/portal/dashboard" && req.method === "GET") return dashboard(req, env);
 
   return new Response("Not found", { status: 404 });
@@ -76,7 +81,7 @@ async function handleLogin(req: Request, env: Env): Promise<Response> {
 }
 
 async function sendMagicLink(env: Env, clientId: number, email: string): Promise<void> {
-  const token = await signToken(portalSecret(env), { cid: clientId, exp: nowSec() + MAGIC_TTL });
+  const token = await signToken(portalSecret(env), { cid: clientId, typ: TYP_MAGIC, exp: nowSec() + MAGIC_TTL });
   const link = `${HOST}/portal/auth?t=${encodeURIComponent(token)}`;
   // Best-effort: the login/signup responses are identical whether or not the
   // email matched a client (no account enumeration), so a Resend failure must
@@ -156,10 +161,10 @@ async function handleSignup(req: Request, env: Env): Promise<Response> {
 async function handleAuth(url: URL, env: Env): Promise<Response> {
   const token = url.searchParams.get("t") ?? "";
   const payload = await verifyToken(portalSecret(env), token);
-  if (!payload || typeof payload.cid !== "number") {
+  if (!payload || typeof payload.cid !== "number" || payload.typ !== TYP_MAGIC) {
     return loginPage("That login link is invalid or has expired. Request a new one.");
   }
-  const session = await signToken(portalSecret(env), { cid: payload.cid, exp: nowSec() + SESSION_TTL });
+  const session = await signToken(portalSecret(env), { cid: payload.cid, typ: TYP_SESSION, exp: nowSec() + SESSION_TTL });
   return new Response(null, {
     status: 302,
     headers: {
@@ -184,7 +189,7 @@ async function sessionClientId(req: Request, env: Env): Promise<number | null> {
   const m = cookies.match(/(?:^|;\s*)sa_portal=([^;]+)/);
   if (!m) return null;
   const payload = await verifyToken(portalSecret(env), decodeURIComponent(m[1]));
-  return payload && typeof payload.cid === "number" ? payload.cid : null;
+  return payload && typeof payload.cid === "number" && payload.typ === TYP_SESSION ? payload.cid : null;
 }
 
 // ---------- dashboard ----------
@@ -238,10 +243,10 @@ async function dashboard(req: Request, env: Env): Promise<Response> {
 
   const invoiceRows = invoices.length
     ? invoices.map((i) => {
-        const link = i.view_token ? `<a href="${HOST}/i/${i.view_token}">${esc(i.invoice_number)}</a>` : esc(i.invoice_number);
+        const link = i.view_token ? `<a href="${HOST}/i/${esc(i.view_token)}">${esc(i.invoice_number)}</a>` : esc(i.invoice_number);
         return `<tr><td>${link}</td><td>${esc(i.description || "")}</td>` +
           `<td class="r">${money(i.total_cents, i.currency)}</td>` +
-          `<td><span class="b ${i.status}">${esc(i.status)}</span></td>` +
+          `<td><span class="b ${esc(i.status)}">${esc(i.status)}</span></td>` +
           `<td>${fmtDate(i.created_at)}</td></tr>`;
       }).join("")
     : `<tr><td colspan="5" class="empty">No invoices yet.</td></tr>`;
