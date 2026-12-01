@@ -2,10 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
-
-// Cloudflare Turnstile site key (public). Leave empty to hide the widget;
-// set it together with the worker's TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY.
-const TURNSTILE_SITE_KEY = '';
+import { TURNSTILE_SITE_KEY } from '../config';
 ---
 
 <Base

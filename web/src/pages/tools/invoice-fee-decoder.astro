@@ -2,6 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import Nav from '../../components/Nav.astro';
 import Footer from '../../components/Footer.astro';
+import SendToSignal from '../../components/SendToSignal.astro';
 
 // kind: 'tax' = government pass-through, not negotiable.
 //       'carrier' = the carrier's own charge, negotiable.
@@ -187,16 +188,11 @@ const badge = {
       </p>
     </form>
 
-    <div class="mt-14 border-t border-ink/10 pt-10 print:hidden">
-      <h2 class="display text-2xl font-medium mb-4">Not sure what a line on your bill is?</h2>
-      <p class="text-ink/75 leading-relaxed mb-6">
-        Send us one bill. Within one business day we send it back marked up: every fee, which ones
-        to push on, and the rate we would target. Free, no obligation.
-      </p>
-      <a href="/audit" class="inline-block rounded-sm bg-signal px-8 py-4 text-sm font-semibold text-paper hover:bg-ink transition-colors">
-        Get a free bill review →
-      </a>
-    </div>
+    <SendToSignal
+      heading="Want us to check these fees?"
+      body="Send what you entered above. We email you a secure link to upload the bill itself, then reply within one business day with which fees we would push to remove and what the bill should cost. Free, no obligation."
+    />
+    <div class="pb-10"></div>
   </section>
 
   <Footer />
@@ -215,6 +211,7 @@ const badge = {
 
 <script>
   import { bindPrintButtons, formatCents, toCents } from '../../scripts/money';
+  import { bindSendForm } from '../../scripts/send';
   bindPrintButtons();
 
   // ---- filter ----
@@ -277,4 +274,28 @@ const badge = {
     outPct.textContent = b && b > 0 ? `${(Math.round((fees * 10000) / b) / 100).toFixed(1)}%` : '-';
   }
   document.getElementById('calc')!.addEventListener('input', recalc);
+
+  // What the owner sees if the visitor chooses to send it.
+  bindSendForm(() => {
+    const lines: string[] = [];
+    let total = 0;
+    document.querySelectorAll<HTMLDivElement>('#calc-rows > div').forEach((row) => {
+      const [nameIn, amtIn] = row.querySelectorAll('input');
+      const c = toCents(amtIn.value);
+      if (c && c > 0) {
+        total += c;
+        lines.push(`- ${nameIn.value.trim() || 'Unnamed fee'}: ${formatCents(c)}/month`);
+      }
+    });
+    const b = toCents(base.value);
+    if (!lines.length && !b) return null;
+    return {
+      notes: [
+        'Sent from the Invoice Fee Decoder.',
+        b ? `Monthly recurring service: ${formatCents(b)}` : 'Monthly recurring service: not entered',
+        ...lines,
+        `Carrier fees total: ${formatCents(total)}/month (${formatCents(total * 12)}/year)`,
+      ].join('\n'),
+    };
+  });
 </script>

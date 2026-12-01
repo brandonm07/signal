@@ -2,6 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import Nav from '../../components/Nav.astro';
 import Footer from '../../components/Footer.astro';
+import SendToSignal from '../../components/SendToSignal.astro';
 ---
 
 <Base
@@ -46,16 +47,11 @@ import Footer from '../../components/Footer.astro';
       <button type="button" id="clear" class="text-sm text-stone underline hover:text-signal">Clear everything</button>
     </div>
 
-    <div class="mt-14 border-t border-ink/10 pt-10 pb-24 print:hidden">
-      <h2 class="display text-2xl font-medium mb-4">Want us to build this for you?</h2>
-      <p class="text-ink/75 leading-relaxed mb-6">
-        Send us your bills. We build the inventory, flag every renewal, and show you where you are
-        paying more than you should. The review is free.
-      </p>
-      <a href="/audit" class="inline-block rounded-sm bg-signal px-8 py-4 text-sm font-semibold text-paper hover:bg-ink transition-colors">
-        Get a free bill review →
-      </a>
-    </div>
+    <SendToSignal
+      heading="Want us to review this list?"
+      body="Send your inventory as it stands. We reply within one business day with where you are paying more than you should and which renewals to start on first. Free, no obligation."
+    />
+    <div class="pb-24"></div>
   </section>
 
   <Footer />
@@ -73,6 +69,7 @@ import Footer from '../../components/Footer.astro';
 
 <script>
   import { bindPrintButtons, formatCents, store, toCents } from '../../scripts/money';
+  import { bindSendForm } from '../../scripts/send';
   bindPrintButtons();
 
   type Row = { provider: string; type: string; location: string; monthly: string; ends: string; account: string; contact: string };
@@ -176,16 +173,40 @@ import Footer from '../../components/Footer.astro';
     const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
     return `"${safe.replace(/"/g, '""')}"`;
   }
-  document.getElementById('csv')!.addEventListener('click', () => {
+  // Rows the visitor actually filled in (a fresh row only has the default type).
+  const filled = () => rows.filter((r) => Object.entries(r).some(([k, v]) => v && !(k === 'type' && v === 'Internet')));
+
+  function csvText(): string {
     const head = ['Provider', 'Type', 'Location', 'Monthly cost', 'Annual cost', 'Contract ends', 'Account number', 'Account contact'];
-    const lines = rows.filter((r) => Object.values(r).some((v) => v && v !== 'Internet')).map((r) => {
+    const lines = filled().map((r) => {
       const c = toCents(r.monthly);
       return [r.provider, r.type, r.location, c === null ? r.monthly : plain(c), c === null ? '' : plain(c * 12), r.ends, r.account, r.contact].map(csvCell).join(',');
     });
-    const blob = new Blob([[head.map(csvCell).join(','), ...lines].join('\r\n')], { type: 'text/csv' });
+    return [head.map(csvCell).join(','), ...lines].join('\r\n');
+  }
+
+  document.getElementById('csv')!.addEventListener('click', () => {
+    const blob = new Blob([csvText()], { type: 'text/csv' });
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'technology-spend-inventory.csv' });
     a.click();
     URL.revokeObjectURL(a.href);
+  });
+
+  // Optional hand-off: a short summary for the owner's email, plus the full
+  // inventory attached as the CSV above.
+  bindSendForm(() => {
+    const list = filled();
+    if (!list.length) return null;
+    const month = list.reduce((s, r) => s + (toCents(r.monthly) ?? 0), 0);
+    const soon = list.filter((r) => { const d = daysUntil(r.ends); return d !== null && d <= 180; }).length;
+    return {
+      notes: [
+        'Sent from the Technology Spend Inventory (full list attached as CSV).',
+        `${list.length} provider${list.length === 1 ? '' : 's'}, ${formatCents(month)}/month (${formatCents(month * 12)}/year).`,
+        `${soon} contract${soon === 1 ? '' : 's'} ending within 6 months.`,
+      ].join('\n'),
+      file: new File([csvText()], 'technology-spend-inventory.csv', { type: 'text/csv' }),
+    };
   });
   document.getElementById('add')!.addEventListener('click', () => { rows.push(blank()); save(); render(); });
   document.getElementById('clear')!.addEventListener('click', () => {

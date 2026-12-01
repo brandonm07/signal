@@ -1,0 +1,49 @@
+---
+// Optional hand-off from a browser tool to the free bill review. Nothing is
+// sent unless the visitor fills this in and presses the button; the page's
+// own script supplies what to send via bindSendForm() in scripts/send.ts.
+import { TURNSTILE_SITE_KEY } from '../config';
+
+interface Props {
+  heading: string;
+  body: string;
+}
+const { heading, body } = Astro.props;
+const field = 'w-full border border-ink/20 bg-transparent px-4 py-3 focus:border-signal outline-none';
+---
+
+<section class="mt-14 border-t border-ink/10 pt-10 print:hidden" aria-labelledby="send-heading">
+  <p class="mb-2 font-mono text-xs text-stone">Optional</p>
+  <h2 id="send-heading" class="display text-2xl font-medium mb-3">{heading}</h2>
+  <p class="text-ink/75 leading-relaxed mb-6">{body}</p>
+  <form id="send-form" class="grid gap-4" novalidate>
+    <div class="grid gap-4 md:grid-cols-2">
+      <div>
+        <label class="block text-sm font-medium mb-2" for="send-first">First name</label>
+        <input id="send-first" name="first_name" autocomplete="given-name" required class={field} />
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-2" for="send-company">Company</label>
+        <input id="send-company" name="company" autocomplete="organization" required class={field} />
+      </div>
+    </div>
+    <div>
+      <label class="block text-sm font-medium mb-2" for="send-email">Work email</label>
+      <input id="send-email" name="email" type="email" autocomplete="email" required class={field} />
+    </div>
+    {TURNSTILE_SITE_KEY && (
+      <>
+        <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY}></div>
+        <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+      </>
+    )}
+    <p class="text-sm text-stone">
+      Only sent when you press the button. We use it to give you a free review, nothing else.
+      See our <a href="/privacy" class="underline hover:text-signal">privacy policy</a>.
+    </p>
+    <button type="submit" class="self-start rounded-sm bg-signal px-8 py-4 text-sm font-semibold text-paper hover:bg-ink transition-colors">
+      Send it to Signal Advisory
+    </button>
+    <p id="send-status" role="status" aria-live="polite" class="hidden text-sm font-medium"></p>
+  </form>
+</section>
