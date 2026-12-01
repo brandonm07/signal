@@ -1,0 +1,188 @@
+---
+import Base from '../../layouts/Base.astro';
+import Nav from '../../components/Nav.astro';
+import Footer from '../../components/Footer.astro';
+
+// The six factors and what a 1 and a 5 mean. Shown on the page so the
+// recommendation is never a black box.
+const factors = [
+  ['quality', 'Service quality', 'Outages, slow support', 'Reliable, responsive'],
+  ['price', 'Price vs market', 'Well above market', 'At or below market'],
+  ['flex', 'Contract flexibility', 'Locked in, big exit fees', 'Month to month, easy exit'],
+  ['overlap', 'Overlap with other vendors', 'Does something no one else does', 'Another vendor already does this'],
+  ['backup', 'Backup value', 'Not a backup for anything', 'Your failover if the main one goes down'],
+  ['switching', 'Ease of switching', 'Painful: numbers, hardware, retraining', 'Simple to move'],
+];
+---
+
+<Base
+  title="Vendor Consolidation Scorecard | Signal Advisory"
+  description="Score each technology vendor on six factors and get a plain recommendation: keep, renegotiate, consolidate, or walk away. Free, runs in your browser."
+>
+  <Nav />
+
+  <section class="container mx-auto max-w-3xl px-6 pb-10 pt-20 md:px-10 md:pt-28">
+    <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone"><a href="/tools" class="hover:text-signal">← Tools</a></p>
+    <h1 class="display text-4xl font-light leading-[1.1] md:text-5xl">
+      Vendor Consolidation<br />
+      <em class="text-signal not-italic font-medium">Scorecard.</em>
+    </h1>
+    <p class="mt-8 max-w-2xl text-lg leading-relaxed text-ink/80">
+      Add each phone, internet, wireless, and cloud vendor. Rate each one from 1 to 5 on six
+      factors. The scorecard tells you which to keep, which to push on price, which to fold
+      into another vendor, and which to leave. It saves in this browser only.
+    </p>
+    <div class="mt-8 flex flex-wrap gap-4 print:hidden">
+      <button type="button" data-print class="inline-block rounded-sm bg-signal px-6 py-3 text-sm font-semibold text-paper hover:bg-ink transition-colors">
+        Print or save as PDF
+      </button>
+      <a href="/audit" class="inline-block rounded-sm border border-ink/30 px-6 py-3 text-sm font-semibold text-ink hover:bg-ink hover:text-paper transition-colors">
+        Have us score your vendors →
+      </a>
+    </div>
+  </section>
+
+  <section class="container mx-auto max-w-3xl px-6 md:px-10">
+    <details class="border-t border-ink/10 py-6">
+      <summary class="cursor-pointer text-sm font-medium">How the scores work</summary>
+      <dl class="mt-4 grid gap-3 text-[15px]">
+        {factors.map(([, name, low, high]) => (
+          <div><dt class="font-medium">{name}</dt><dd class="text-ink/70">1 = {low}. 5 = {high}.</dd></div>
+        ))}
+      </dl>
+      <ul class="mt-5 list-disc space-y-1 pl-5 text-[15px] text-ink/75">
+        <li><strong>Consolidate</strong> when another vendor already covers it and it is not your backup.</li>
+        <li><strong>Walk away</strong> when service is poor and switching is manageable.</li>
+        <li><strong>Renegotiate</strong> when service is fine but the price is above market.</li>
+        <li><strong>Keep</strong> otherwise. Keeping a backup vendor is often worth the cost.</li>
+      </ul>
+    </details>
+
+    <div id="vendors" data-factors={JSON.stringify(factors)} class="grid gap-6 border-t border-ink/10 pt-8"></div>
+    <button type="button" id="add" class="mt-6 rounded-sm border border-ink/30 px-5 py-2.5 text-sm font-semibold hover:bg-ink hover:text-paper print:hidden">+ Add a vendor</button>
+
+    <div aria-live="polite" class="mt-10 grid gap-4 border border-ink/10 p-6 sm:grid-cols-2">
+      <div><p class="text-xs uppercase tracking-wider text-stone">Total monthly spend</p><p id="sum-total" class="display mt-1 text-2xl">$0</p></div>
+      <div><p class="text-xs uppercase tracking-wider text-stone">Spend flagged to cut or consolidate</p><p id="sum-flag" class="display mt-1 text-2xl text-signal">$0</p></div>
+    </div>
+
+    <div class="mt-14 border-t border-ink/10 pt-10 pb-24 print:hidden">
+      <h2 class="display text-2xl font-medium mb-4">Want a second opinion on the scores?</h2>
+      <p class="text-ink/75 leading-relaxed mb-6">
+        Send us one bill per vendor. We will tell you where you are overpaying and which
+        consolidations hold up once contract terms are on the table.
+      </p>
+      <a href="/audit" class="inline-block rounded-sm bg-signal px-8 py-4 text-sm font-semibold text-paper hover:bg-ink transition-colors">
+        Get a free bill review →
+      </a>
+    </div>
+  </section>
+
+  <Footer />
+</Base>
+
+<style is:global>
+  @media print {
+    nav, footer { display: none !important; }
+    body { background: white; color: black; }
+    h1, h2, p, label, dt, dd, span, strong { color: black !important; }
+    .vendor { page-break-inside: avoid; }
+    input, select { border: 1px solid #999 !important; color: black !important; background: white !important; }
+  }
+</style>
+
+<script>
+  import { bindPrintButtons, formatCents, store, toCents } from '../../scripts/money';
+  bindPrintButtons();
+
+  type Vendor = { name: string; spend: string; scores: Record<string, number> };
+  const KEY = 'sa-vendor-scorecard-v1';
+  const list = document.getElementById('vendors')!;
+  const FACTORS: [string, string, string, string][] = JSON.parse(list.dataset.factors!);
+  const field = 'w-full border border-ink/20 bg-transparent px-3 py-2.5 focus:border-signal outline-none';
+
+  // Pure and deterministic, so the result can be explained in one sentence.
+  function recommend(s: Record<string, number>): { verdict: string; why: string; flag: boolean } {
+    if (s.overlap >= 4 && s.backup <= 2)
+      return { verdict: 'Consolidate', why: 'Another vendor already covers this, and it is not your backup.', flag: true };
+    if (s.quality <= 2 && s.switching >= 3)
+      return { verdict: 'Walk away', why: 'Service is poor and switching is manageable.', flag: true };
+    if (s.price <= 2)
+      return { verdict: 'Renegotiate', why: 'Service is acceptable but you are paying above market.', flag: false };
+    if (s.quality <= 2)
+      return { verdict: 'Renegotiate', why: 'Service is poor, but switching is hard. Push for service credits and better terms first.', flag: false };
+    return { verdict: 'Keep', why: s.backup >= 4 ? 'It earns its place as your backup.' : 'Fair price, good service.', flag: false };
+  }
+
+  function load(): Vendor[] {
+    try {
+      const v = JSON.parse(store.get(KEY) ?? '');
+      if (Array.isArray(v) && v.length) return v;
+    } catch { /* first visit or bad data */ }
+    return [blank()];
+  }
+  function blank(): Vendor {
+    return { name: '', spend: '', scores: Object.fromEntries(FACTORS.map(([k]) => [k, 3])) };
+  }
+  let vendors = load();
+  const save = () => store.set(KEY, JSON.stringify(vendors));
+
+  function render() {
+    list.replaceChildren();
+    vendors.forEach((v, i) => {
+      const card = document.createElement('div');
+      card.className = 'vendor border border-ink/10 p-5';
+      const head = document.createElement('div');
+      head.className = 'grid gap-3 sm:grid-cols-[1fr_9rem_auto] sm:items-end';
+      const name = Object.assign(document.createElement('input'), { className: field, value: v.name, placeholder: 'Vendor (e.g. AT&T wireless)' });
+      name.setAttribute('aria-label', `Vendor ${i + 1} name`);
+      name.addEventListener('input', () => { v.name = name.value; save(); });
+      const spend = Object.assign(document.createElement('input'), { className: field, value: v.spend, placeholder: '$ / month', inputMode: 'decimal' });
+      spend.setAttribute('aria-label', `Vendor ${i + 1} monthly spend`);
+      spend.addEventListener('input', () => { v.spend = spend.value; save(); summarize(); });
+      const del = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Remove', className: 'text-sm text-stone underline hover:text-signal print:hidden' });
+      del.addEventListener('click', () => { vendors.splice(i, 1); if (!vendors.length) vendors.push(blank()); save(); render(); });
+      head.append(name, spend, del);
+
+      const grid = document.createElement('div');
+      grid.className = 'mt-4 grid gap-3 sm:grid-cols-2';
+      const verdict = document.createElement('p');
+      verdict.className = 'mt-4 text-[15px]';
+      const show = () => {
+        const r = recommend(v.scores);
+        verdict.innerHTML = '';
+        const b = Object.assign(document.createElement('strong'), { textContent: r.verdict });
+        b.className = r.flag ? 'text-signal' : r.verdict === 'Keep' ? 'text-moss' : 'text-ink';
+        verdict.append(b, document.createTextNode(`. ${r.why}`));
+      };
+      FACTORS.forEach(([key, label]) => {
+        const id = `v${i}-${key}`;
+        const wrap = document.createElement('div');
+        const l = Object.assign(document.createElement('label'), { htmlFor: id, textContent: label, className: 'block text-xs text-stone mb-1' });
+        const sel = Object.assign(document.createElement('select'), { id, className: `${field} bg-paper` });
+        for (let n = 1; n <= 5; n++) sel.append(new Option(String(n), String(n), false, v.scores[key] === n));
+        sel.addEventListener('change', () => { v.scores[key] = Number(sel.value); save(); show(); summarize(); });
+        wrap.append(l, sel);
+        grid.append(wrap);
+      });
+      show();
+      card.append(head, grid, verdict);
+      list.append(card);
+    });
+    summarize();
+  }
+
+  function summarize() {
+    let total = 0, flagged = 0;
+    for (const v of vendors) {
+      const c = toCents(v.spend) ?? 0;
+      total += c;
+      if (recommend(v.scores).flag) flagged += c;
+    }
+    document.getElementById('sum-total')!.textContent = formatCents(total, true);
+    document.getElementById('sum-flag')!.textContent = formatCents(flagged, true);
+  }
+
+  document.getElementById('add')!.addEventListener('click', () => { vendors.push(blank()); save(); render(); });
+  render();
+</script>

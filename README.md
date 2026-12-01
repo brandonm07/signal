@@ -59,7 +59,8 @@ fetch
  │                           survives corporate link-scanners; RFC 8058 one-click)
  ├─ /audit                   audit-request intake (IP-throttled), emails upload link
  ├─ /upload/:token           single-use, 7-day upload page → R2
- ├─ /portal/*                client dashboard (magic-link login, signed sessions)
+ ├─ /portal/*                client dashboard: email + password sign-in; first
+ │                           sign-in and resets by emailed link; signed sessions
  ├─ /i/:token (+ /pay)       public invoice view → Stripe Checkout
  ├─ /webhook/stripe          payment events (HMAC verified, replay-bounded)
  ├─ /webhook/resend          bounces/complaints/engagement (HMAC verified, replay-bounded)

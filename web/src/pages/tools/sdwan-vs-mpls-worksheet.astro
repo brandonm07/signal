@@ -1,0 +1,199 @@
+---
+import Base from '../../layouts/Base.astro';
+import Nav from '../../components/Nav.astro';
+import Footer from '../../components/Footer.astro';
+
+// Same four "MPLS is still right" cases and eight proposal questions as the
+// SD-WAN vs MPLS blog post, so the worksheet and the article agree.
+const mplsCases = [
+  ['realtime', 'Heavy real-time traffic between sites with no cloud equivalent', 'Older on-site phone systems, some ERP setups, or latency-sensitive plant control.'],
+  ['compliance', 'A compliance rule that requires private connectivity', 'Some PCI scope strategies, certain healthcare networks, some government contracts.'],
+  ['rural', 'Several sites with no real broadband option', 'Only DSL or fixed wireless available at the address.'],
+  ['project', 'A big IT project already underway', 'Mid-ERP replacement or mid-merger. A network change on top of that is risky.'],
+];
+const proposalQs = [
+  'What is the total monthly cost in year 1, year 2, and year 3? Some vendors discount year 1 and then ramp up.',
+  'Are the SD-WAN appliances included, or is hardware a separate purchase?',
+  'What is the SLA for the overlay versus the underlying circuits? They are often different.',
+  'Who do we call when a circuit goes down: the circuit carrier or the SD-WAN provider?',
+  'Can we bring our own internet circuit at any site, or are we locked into yours?',
+  'What are the early termination terms, including dropping individual sites?',
+  'How do we connect directly to AWS or Azure, and does that cost extra?',
+  'Is this platform on the vendor\'s roadmap for 5+ years, or has it been acquired or sunset?',
+];
+const field = 'w-full border border-ink/20 bg-transparent px-3 py-2.5 focus:border-signal outline-none';
+---
+
+<Base
+  title="SD-WAN vs MPLS Decision Worksheet | Signal Advisory"
+  description="Compare the three-year cost of MPLS, SD-WAN, and a hybrid for your sites, check the four cases where MPLS still wins, and get the eight questions to ask any SD-WAN proposal."
+>
+  <Nav />
+
+  <section class="container mx-auto max-w-3xl px-6 pb-10 pt-20 md:px-10 md:pt-28">
+    <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone"><a href="/tools" class="hover:text-signal">← Tools</a></p>
+    <h1 class="display text-4xl font-light leading-[1.1] md:text-5xl">
+      SD-WAN vs MPLS<br />
+      <em class="text-signal not-italic font-medium">Decision Worksheet.</em>
+    </h1>
+    <p class="mt-8 max-w-2xl text-lg leading-relaxed text-ink/80">
+      For companies with several locations and an MPLS contract coming up. Put in your own
+      numbers to compare total cost over the contract, then check whether your situation is one
+      of the cases where MPLS still wins. Nothing you enter leaves this page.
+    </p>
+    <div class="mt-8 flex flex-wrap gap-4 print:hidden">
+      <button type="button" data-print class="inline-block rounded-sm bg-signal px-6 py-3 text-sm font-semibold text-paper hover:bg-ink transition-colors">
+        Print or save as PDF
+      </button>
+      <a href="/blog/sdwan-vs-mpls-decision-guide" class="inline-block rounded-sm border border-ink/30 px-6 py-3 text-sm font-semibold text-ink hover:bg-ink hover:text-paper transition-colors">
+        Read the full guide →
+      </a>
+    </div>
+  </section>
+
+  <section class="container mx-auto max-w-3xl px-6 md:px-10">
+    <form id="ws" novalidate>
+      <div class="border-t border-ink/10 pt-10">
+        <p class="mb-2 font-mono text-xs text-stone">01</p>
+        <h2 class="display text-2xl font-medium">Cost over the contract</h2>
+        <p class="mt-3 text-ink/75 leading-relaxed">Use quotes or current bills. Per-site amounts are averages across your locations.</p>
+
+        <div class="mt-6 grid gap-4 sm:grid-cols-3">
+          <div><label for="sites" class="block text-sm font-medium mb-2">Locations</label><input id="sites" inputmode="numeric" placeholder="10" class={field} /></div>
+          <div><label for="term" class="block text-sm font-medium mb-2">Contract months</label><input id="term" inputmode="numeric" value="36" class={field} /></div>
+          <div><label for="keep" class="block text-sm font-medium mb-2">Sites kept on MPLS (hybrid)</label><input id="keep" inputmode="numeric" value="0" class={field} /></div>
+        </div>
+
+        <h3 class="mt-8 text-sm font-semibold uppercase tracking-wider text-stone">MPLS, per site</h3>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2">
+          <div><label for="mpls" class="block text-sm font-medium mb-2">Monthly cost (port + circuit)</label><input id="mpls" inputmode="decimal" placeholder="$0.00" class={field} /></div>
+          <div><label for="mplsBackup" class="block text-sm font-medium mb-2">Monthly backup circuit, if any</label><input id="mplsBackup" inputmode="decimal" placeholder="$0.00" class={field} /></div>
+        </div>
+
+        <h3 class="mt-8 text-sm font-semibold uppercase tracking-wider text-stone">SD-WAN, per site</h3>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2">
+          <div><label for="underlay" class="block text-sm font-medium mb-2">Monthly internet (main circuit)</label><input id="underlay" inputmode="decimal" placeholder="$0.00" class={field} /></div>
+          <div><label for="backup" class="block text-sm font-medium mb-2">Monthly backup (second ISP or LTE)</label><input id="backup" inputmode="decimal" placeholder="$0.00" class={field} /></div>
+          <div><label for="license" class="block text-sm font-medium mb-2">Monthly SD-WAN license or management</label><input id="license" inputmode="decimal" placeholder="$0.00" class={field} /></div>
+          <div><label for="hardware" class="block text-sm font-medium mb-2">One-time hardware and install</label><input id="hardware" inputmode="decimal" placeholder="$0.00" class={field} /></div>
+        </div>
+
+        <div aria-live="polite" class="mt-8 grid gap-4 border border-ink/10 p-6 sm:grid-cols-3">
+          <div><p class="text-xs uppercase tracking-wider text-stone">All MPLS</p><p id="out-mpls" class="display mt-1 text-2xl">-</p></div>
+          <div><p class="text-xs uppercase tracking-wider text-stone" id="lbl-sdwan">SD-WAN</p><p id="out-sdwan" class="display mt-1 text-2xl">-</p></div>
+          <div><p class="text-xs uppercase tracking-wider text-stone">Difference</p><p id="out-diff" class="display mt-1 text-2xl text-signal">-</p></div>
+        </div>
+        <p id="out-note" class="mt-3 text-sm text-stone">Enter locations and at least the MPLS and main internet costs to see totals.</p>
+      </div>
+
+      <div class="border-t border-ink/10 pt-10 mt-12">
+        <p class="mb-2 font-mono text-xs text-stone">02</p>
+        <h2 class="display text-2xl font-medium">Is MPLS still the right answer?</h2>
+        <p class="mt-3 text-ink/75 leading-relaxed">Check any that are true for you.</p>
+        <div class="mt-6 grid gap-4">
+          {mplsCases.map(([id, q, hint]) => (
+            <label class="flex gap-3 items-start cursor-pointer">
+              <input type="checkbox" class="case mt-1 h-4 w-4 accent-[rgb(var(--signal))]" data-id={id} />
+              <span><span class="font-medium">{q}</span><span class="block text-sm text-stone">{hint}</span></span>
+            </label>
+          ))}
+        </div>
+        <p id="case-out" aria-live="polite" class="mt-6 border-l-2 border-moss pl-4 text-[15px] text-ink/80">
+          None checked: SD-WAN is likely the better fit, if the cost math above agrees.
+        </p>
+      </div>
+    </form>
+
+    <div class="border-t border-ink/10 pt-10 mt-12">
+      <p class="mb-2 font-mono text-xs text-stone">03</p>
+      <h2 class="display text-2xl font-medium">Ask every SD-WAN proposal these eight questions, in writing</h2>
+      <ol class="mt-6 space-y-4">
+        {proposalQs.map((q, i) => (
+          <li class="flex gap-4"><span class="display flex-none w-8 text-lg font-medium text-signal">{String(i + 1).padStart(2, '0')}</span><p class="text-ink/80 leading-relaxed text-[15px]">{q}</p></li>
+        ))}
+      </ol>
+    </div>
+
+    <div class="mt-14 border-t border-ink/10 pt-10 pb-24 print:hidden">
+      <h2 class="display text-2xl font-medium mb-4">Want us to run these numbers with real quotes?</h2>
+      <p class="text-ink/75 leading-relaxed mb-6">
+        Send us your current WAN bill. We will price MPLS, SD-WAN, and a hybrid for your actual
+        addresses, independent of every carrier.
+      </p>
+      <a href="/audit" class="inline-block rounded-sm bg-signal px-8 py-4 text-sm font-semibold text-paper hover:bg-ink transition-colors">
+        Get a free bill review →
+      </a>
+    </div>
+  </section>
+
+  <Footer />
+</Base>
+
+<style is:global>
+  @media print {
+    nav, footer { display: none !important; }
+    body { background: white; color: black; }
+    h1, h2, h3, p, label, span, li { color: black !important; }
+    input { border: 1px solid #999 !important; color: black !important; }
+  }
+</style>
+
+<script>
+  import { bindPrintButtons, formatCents, toCents } from '../../scripts/money';
+  bindPrintButtons();
+
+  const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
+  const int = (id: string) => {
+    const v = $(id).value.trim();
+    const ok = /^\d+$/.test(v);
+    $(id).setAttribute('aria-invalid', String(v !== '' && !ok));
+    return ok ? Number(v) : null;
+  };
+  const cents = (id: string) => {
+    const v = $(id).value;
+    const c = toCents(v);
+    $(id).setAttribute('aria-invalid', String(v.trim() !== '' && c === null));
+    return c ?? 0;
+  };
+
+  function recalc() {
+    const sites = int('sites'), term = int('term');
+    const keep = Math.min(int('keep') ?? 0, sites ?? 0);
+    const mplsSite = cents('mpls') + cents('mplsBackup');
+    const sdSite = cents('underlay') + cents('backup') + cents('license');
+    const hw = cents('hardware');
+    const out = (id: string, t: string) => (document.getElementById(id)!.textContent = t);
+    out('lbl-sdwan', keep > 0 ? `Hybrid (${keep} on MPLS)` : 'SD-WAN');
+    if (!sites || !term || !cents('mpls') || !cents('underlay')) {
+      ['out-mpls', 'out-sdwan', 'out-diff'].forEach((id) => out(id, '-'));
+      out('out-note', 'Enter locations and at least the MPLS and main internet costs to see totals.');
+      return;
+    }
+    const moved = sites - keep;
+    const mplsTotal = sites * mplsSite * term;
+    const sdTotal = moved * (sdSite * term + hw) + keep * mplsSite * term;
+    const diff = mplsTotal - sdTotal;
+    out('out-mpls', formatCents(mplsTotal, true));
+    out('out-sdwan', formatCents(sdTotal, true));
+    out('out-diff', diff >= 0 ? `${formatCents(diff, true)} saved` : `${formatCents(-diff, true)} more`);
+    // Payback: months until monthly savings cover the one-time hardware.
+    const monthlySaving = moved * (mplsSite - sdSite);
+    const oneTime = moved * hw;
+    let note = `Over ${term} months, about ${formatCents(Math.round(diff / term), true)} a month ${diff >= 0 ? 'less' : 'more'} on average.`;
+    if (oneTime > 0 && monthlySaving > 0) note += ` One-time costs pay back in about ${Math.ceil(oneTime / monthlySaving)} months.`;
+    if (monthlySaving <= 0 && moved > 0) note += ' The monthly SD-WAN cost per site is not lower than MPLS, so it never pays back on cost alone.';
+    out('out-note', note);
+  }
+  document.getElementById('ws')!.addEventListener('input', recalc);
+
+  const caseOut = document.getElementById('case-out')!;
+  document.querySelectorAll<HTMLInputElement>('.case').forEach((c) => c.addEventListener('change', () => {
+    const n = document.querySelectorAll('.case:checked').length;
+    caseOut.className = `mt-6 border-l-2 pl-4 text-[15px] text-ink/80 ${n ? 'border-signal' : 'border-moss'}`;
+    caseOut.textContent = n === 0
+      ? 'None checked: SD-WAN is likely the better fit, if the cost math above agrees.'
+      : n === 1
+        ? 'One applies: look hard at a hybrid. Keep MPLS only where this applies and move the other sites to SD-WAN.'
+        : `${n} apply: renewing MPLS may still be right. Consider a hybrid for the sites these do not touch.`;
+  }));
+</script>

@@ -139,6 +139,44 @@ export async function verifyTurnstile(env: Env, token: string, ip: string): Prom
   }
 }
 
+// ---------- passwords (client portal) ----------
+//
+// PBKDF2-SHA256 with a random 16-byte salt per password. Stored as
+// "pbkdf2-sha256$<iterations>$<salt b64>$<hash b64>" so the cost can be raised
+// later without breaking existing hashes. 100,000 iterations is the most the
+// Workers runtime allows for PBKDF2.
+const PBKDF2_ITERATIONS = 100_000;
+
+async function pbkdf2(password: string, salt: Uint8Array, iterations: number): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256,
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const hash = await pbkdf2(password, salt, PBKDF2_ITERATIONS);
+  return ["pbkdf2-sha256", PBKDF2_ITERATIONS, btoa(String.fromCharCode(...salt)), hash].join("$");
+}
+
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256") return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > PBKDF2_ITERATIONS) return false;
+  try {
+    const salt = Uint8Array.from(atob(parts[2]), (c) => c.charCodeAt(0));
+    return safeEqual(await pbkdf2(password, salt, iterations), parts[3]);
+  } catch {
+    return false;
+  }
+}
+
 // ---------- svix webhook verification (Resend) ----------
 
 const SVIX_TOLERANCE_SECONDS = 300; // reject replays older/newer than 5 minutes

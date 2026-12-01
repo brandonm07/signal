@@ -1,16 +1,20 @@
-// Client portal: magic-link login, then a live read-only dashboard of the
-// client's contracts, invoices, and monthly spend. Mounted at /portal/* on
-// api.signaladvise.com. Auth is a stateless HMAC-signed token (keyed on
-// PORTAL_SIGNING_SECRET, falling back to ADMIN_SECRET until it is set),
-// so email link-scanners cannot consume a one-time login.
+// Client portal: email + password login, then a live read-only dashboard of
+// the client's contracts, invoices, and monthly spend. Mounted at /portal/* on
+// api.signaladvise.com. A client's first sign-in (and a forgotten password)
+// uses an emailed link, after which they set their own password. Sessions are
+// stateless HMAC-signed tokens (keyed on PORTAL_SIGNING_SECRET, falling back
+// to ADMIN_SECRET until it is set), so email link-scanners cannot consume a
+// one-time login.
 import type { Env } from "./types";
 import {
   OWNER_EMAIL,
   escapeHtml as esc,
+  hashPassword,
   nowSec,
   sendEmail,
   signToken,
   TURNSTILE_FIELD,
+  verifyPassword,
   verifyToken,
   verifyTurnstile,
 } from "./shared";
@@ -36,7 +40,11 @@ export async function handlePortal(req: Request, env: Env): Promise<Response> {
   const path = url.pathname.replace(/\/+$/, "") || "/portal";
 
   if (path === "/portal" && req.method === "GET") return loginPage(env, null);
-  if (path === "/portal/login" && req.method === "POST") return handleLogin(req, env);
+  if (path === "/portal/login" && req.method === "POST") return handlePasswordLogin(req, env);
+  if (path === "/portal/link" && req.method === "GET") return linkPage(env, null);
+  if (path === "/portal/link" && req.method === "POST") return handleLinkRequest(req, env);
+  if (path === "/portal/password" && req.method === "GET") return passwordPage(req, env);
+  if (path === "/portal/password" && req.method === "POST") return handleSetPassword(req, env);
   if (path === "/portal/signup" && req.method === "GET") return signupPage(env, null);
   if (path === "/portal/signup" && req.method === "POST") return handleSignup(req, env);
   if (path === "/portal/auth" && req.method === "GET") return handleAuth(url, env);
@@ -48,7 +56,74 @@ export async function handlePortal(req: Request, env: Env): Promise<Response> {
 
 // ---------- auth ----------
 
-async function handleLogin(req: Request, env: Env): Promise<Response> {
+const PASSWORD_MIN = 10;
+const PASSWORD_MAX = 128;
+const WRONG_LOGIN = "Email or password is incorrect. First time here, or forgot it? Use the emailed sign-in link below.";
+
+// A real hash to check against when the email has no account or no password,
+// so a miss takes as long as a wrong password and timing reveals nothing.
+let decoyHash: Promise<string> | null = null;
+
+async function handlePasswordLogin(req: Request, env: Env): Promise<Response> {
+  const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
+
+  // Brute-force throttle: max 5 failed passwords per IP in 15 minutes.
+  const fails = await env.DB.prepare(
+    `SELECT COUNT(*) as n FROM login_attempts
+       WHERE ip = ?1 AND outcome = 'portal_pw_fail' AND attempted_at > unixepoch() - 900`,
+  )
+    .bind(ip)
+    .first<{ n: number }>();
+  if (fails && fails.n >= 5) {
+    return loginPage(env, "Too many attempts. Wait 15 minutes and try again, or use the emailed sign-in link.");
+  }
+
+  const form = await req.formData();
+  if (!(await verifyTurnstile(env, String(form.get(TURNSTILE_FIELD) ?? ""), ip))) {
+    return loginPage(env, BOT_CHECK_FAILED);
+  }
+  const email = String(form.get("email") ?? "").trim().toLowerCase().slice(0, 254);
+  const password = String(form.get("password") ?? "").slice(0, PASSWORD_MAX);
+
+  const client = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)
+    ? await env.DB.prepare(
+        `SELECT id, portal_session_version, portal_password_hash FROM clients WHERE lower(email) = ?1`,
+      )
+        .bind(email)
+        .first<{ id: number; portal_session_version: number; portal_password_hash: string | null }>()
+    : null;
+  decoyHash ??= hashPassword("decoy password, never matches");
+  const stored = client?.portal_password_hash ?? (await decoyHash);
+  const ok = (await verifyPassword(password, stored)) && Boolean(client?.portal_password_hash);
+
+  if (!ok || !client) {
+    await env.DB.prepare(`INSERT INTO login_attempts (ip, outcome) VALUES (?1, 'portal_pw_fail')`)
+      .bind(ip)
+      .run();
+    return loginPage(env, WRONG_LOGIN);
+  }
+  return startSession(env, client.id, client.portal_session_version, `${HOST}/portal/dashboard`);
+}
+
+async function startSession(env: Env, cid: number, version: number, location: string): Promise<Response> {
+  const session = await signToken(portalSecret(env), {
+    cid,
+    typ: TYP_SESSION,
+    v: version,
+    exp: nowSec() + SESSION_TTL,
+  });
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: location,
+      "Set-Cookie": `${COOKIE}=${session}; Path=/portal; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL}`,
+    },
+  });
+}
+
+// Emailed sign-in link: first sign-in, forgotten password, or a client who
+// prefers not to use one.
+async function handleLinkRequest(req: Request, env: Env): Promise<Response> {
   const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
 
   // Throttle magic-link sending: max 5 attempts per IP in 15 minutes,
@@ -60,7 +135,7 @@ async function handleLogin(req: Request, env: Env): Promise<Response> {
     .bind(ip)
     .first<{ n: number }>();
   if (recent && recent.n >= 5) {
-    return loginPage(env, "Too many attempts. Wait 15 minutes and try again.");
+    return linkPage(env, "Too many attempts. Wait 15 minutes and try again.");
   }
   await env.DB.prepare(`INSERT INTO login_attempts (ip, outcome) VALUES (?1, 'portal_login')`)
     .bind(ip)
@@ -68,7 +143,7 @@ async function handleLogin(req: Request, env: Env): Promise<Response> {
 
   const form = await req.formData();
   if (!(await verifyTurnstile(env, String(form.get(TURNSTILE_FIELD) ?? ""), ip))) {
-    return loginPage(env, BOT_CHECK_FAILED);
+    return linkPage(env, BOT_CHECK_FAILED);
   }
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   // Always respond the same way, whether or not the email matches a client.
@@ -82,7 +157,7 @@ async function handleLogin(req: Request, env: Env): Promise<Response> {
       await sendMagicLink(env, client.id, client.portal_session_version, email);
     }
   }
-  return loginPage(env, "If that email is on file, a login link is on its way. Check your inbox.");
+  return linkPage(env, "If that email is on file, a login link is on its way. Check your inbox.");
 }
 
 // `version` is the client's portal_session_version. Bumping it (admin UI,
@@ -180,25 +255,18 @@ async function handleSignup(req: Request, env: Env): Promise<Response> {
 async function handleAuth(url: URL, env: Env): Promise<Response> {
   const token = url.searchParams.get("t") ?? "";
   const payload = await verifyToken(portalSecret(env), token);
-  const invalid = () => loginPage(env, "That login link is invalid or has expired. Request a new one.");
+  const invalid = () => linkPage(env, "That sign-in link is invalid or has expired. Request a new one.");
   if (!payload || typeof payload.cid !== "number" || payload.typ !== TYP_MAGIC) return invalid();
-  const client = await env.DB.prepare(`SELECT portal_session_version FROM clients WHERE id = ?1`)
+  const client = await env.DB.prepare(
+    `SELECT portal_session_version, portal_password_hash FROM clients WHERE id = ?1`,
+  )
     .bind(payload.cid)
-    .first<{ portal_session_version: number }>();
+    .first<{ portal_session_version: number; portal_password_hash: string | null }>();
   if (!client || client.portal_session_version !== payload.v) return invalid();
-  const session = await signToken(portalSecret(env), {
-    cid: payload.cid,
-    typ: TYP_SESSION,
-    v: payload.v,
-    exp: nowSec() + SESSION_TTL,
-  });
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: `${HOST}/portal/dashboard`,
-      "Set-Cookie": `${COOKIE}=${session}; Path=/portal; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL}`,
-    },
-  });
+  // No password yet: this link is their first sign-in (or a reset), so take
+  // them straight to setting one.
+  const next = client.portal_password_hash ? `${HOST}/portal/dashboard` : `${HOST}/portal/password`;
+  return startSession(env, payload.cid, client.portal_session_version, next);
 }
 
 function logout(): Response {
@@ -221,22 +289,67 @@ async function sessionFromCookie(req: Request, env: Env): Promise<{ cid: number;
     : null;
 }
 
+type PortalClient = {
+  id: number;
+  company_legal_name: string;
+  email: string;
+  portal_session_version: number;
+  portal_password_hash: string | null;
+};
+
+// The signed-in client, or null when there is no valid session or the client
+// was signed out everywhere (version bumped) after this session was issued.
+async function currentClient(req: Request, env: Env): Promise<PortalClient | null> {
+  const session = await sessionFromCookie(req, env);
+  if (!session) return null;
+  const client = await env.DB.prepare(
+    `SELECT id, company_legal_name, email, portal_session_version, portal_password_hash
+       FROM clients WHERE id = ?1`,
+  )
+    .bind(session.cid)
+    .first<PortalClient>();
+  return client && client.portal_session_version === session.v ? client : null;
+}
+
+// ---------- password ----------
+
+async function passwordPage(req: Request, env: Env): Promise<Response> {
+  const client = await currentClient(req, env);
+  if (!client) return new Response(null, { status: 302, headers: { Location: `${HOST}/portal` } });
+  return setPasswordPage(client, null);
+}
+
+async function handleSetPassword(req: Request, env: Env): Promise<Response> {
+  const client = await currentClient(req, env);
+  if (!client) return new Response(null, { status: 302, headers: { Location: `${HOST}/portal` } });
+  const form = await req.formData();
+  const password = String(form.get("password") ?? "");
+  const confirm = String(form.get("confirm") ?? "");
+  if (password.length < PASSWORD_MIN || password.length > PASSWORD_MAX) {
+    return setPasswordPage(client, `Use at least ${PASSWORD_MIN} characters (and no more than ${PASSWORD_MAX}).`);
+  }
+  if (password !== confirm) return setPasswordPage(client, "The two passwords do not match.");
+
+  // Bumping the version signs out every other device and voids unused
+  // sign-in links; this device gets a fresh session at the new version.
+  await env.DB.prepare(
+    `UPDATE clients SET portal_password_hash = ?1,
+            portal_session_version = portal_session_version + 1, updated_at = unixepoch()
+      WHERE id = ?2`,
+  )
+    .bind(await hashPassword(password), client.id)
+    .run();
+  return startSession(env, client.id, client.portal_session_version + 1, `${HOST}/portal/dashboard`);
+}
+
 // ---------- dashboard ----------
 
 async function dashboard(req: Request, env: Env): Promise<Response> {
-  const session = await sessionFromCookie(req, env);
-  if (!session) {
-    return new Response(null, { status: 302, headers: { Location: `${HOST}/portal` } });
-  }
-  const cid = session.cid;
-
-  const client = await env.DB.prepare(
-    `SELECT id, company_legal_name, portal_session_version FROM clients WHERE id = ?1`,
-  )
-    .bind(cid)
-    .first<{ id: number; company_legal_name: string; portal_session_version: number }>();
-  // Unknown client, or signed out everywhere since this session was issued.
-  if (!client || client.portal_session_version !== session.v) return logout();
+  // No session, unknown client, or signed out everywhere since this session
+  // was issued: clear the cookie and go back to sign-in.
+  const client = await currentClient(req, env);
+  if (!client) return logout();
+  const cid = client.id;
 
   const contractsRs = await env.DB.prepare(
     `SELECT provider, service_type, monthly_spend_cents, contract_expiration
@@ -288,7 +401,10 @@ async function dashboard(req: Request, env: Env): Promise<Response> {
         <div class="eyebrow">Client dashboard</div>
         <h1>${esc(client.company_legal_name)}</h1>
       </div>
-      <form method="POST" action="/portal/logout"><button class="logout">Log out</button></form>
+      <div class="actions">
+        <a class="logout" href="/portal/password">${client.portal_password_hash ? "Change password" : "Set a password"}</a>
+        <form method="POST" action="/portal/logout"><button class="logout">Log out</button></form>
+      </div>
     </div>
 
     <div class="cards">
@@ -316,16 +432,64 @@ function loginPage(env: Env, flash: string | null): Response {
     <div class="login">
       <div class="mark"></div>
       <h1>Client dashboard</h1>
-      <p class="sub">Enter the email on your account. We will send you a secure login link.</p>
+      <p class="sub">Sign in with your email and password.</p>
       ${msg}
       <form method="POST" action="/portal/login">
-        <input type="email" name="email" placeholder="you@company.com" required autofocus>
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" placeholder="you@company.com" autocomplete="email" required autofocus>
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" required>
         ${turnstileWidget(env)}
-        <button type="submit">Send my login link</button>
+        <button type="submit">Sign in</button>
       </form>
-      <p class="alt">New here? <a href="/portal/signup">Create your account</a></p>
+      <p class="alt">First time here, or forgot your password?<br><a href="/portal/link">Email me a sign-in link</a></p>
+      <p class="alt">New client? <a href="/portal/signup">Create your account</a></p>
     </div>`;
   return html(shell("Sign in", body));
+}
+
+function linkPage(env: Env, flash: string | null): Response {
+  const msg = flash ? `<div class="flash">${esc(flash)}</div>` : "";
+  const body = `
+    <div class="login">
+      <div class="mark"></div>
+      <h1>Email me a sign-in link</h1>
+      <p class="sub">For your first sign-in or a forgotten password. The link works for 15 minutes, then you choose a password.</p>
+      ${msg}
+      <form method="POST" action="/portal/link">
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" placeholder="you@company.com" autocomplete="email" required autofocus>
+        ${turnstileWidget(env)}
+        <button type="submit">Send my sign-in link</button>
+      </form>
+      <p class="alt">Have a password? <a href="/portal">Sign in</a></p>
+    </div>`;
+  return html(shell("Sign-in link", body));
+}
+
+function setPasswordPage(client: PortalClient, flash: string | null): Response {
+  const msg = flash ? `<div class="flash err">${esc(flash)}</div>` : "";
+  const first = !client.portal_password_hash;
+  const body = `
+    <div class="login">
+      <div class="mark"></div>
+      <h1>${first ? "Set your password" : "Change your password"}</h1>
+      <p class="sub">${first
+        ? "Choose a password so next time you can sign in without waiting for an email."
+        : "Changing it signs you out on every other device."}
+        Use at least ${PASSWORD_MIN} characters. A short phrase is easy to remember and hard to guess.</p>
+      ${msg}
+      <form method="POST" action="/portal/password">
+        <input type="email" name="username" value="${esc(client.email)}" autocomplete="username" hidden>
+        <label for="password">New password</label>
+        <input type="password" id="password" name="password" minlength="${PASSWORD_MIN}" maxlength="${PASSWORD_MAX}" autocomplete="new-password" required autofocus>
+        <label for="confirm">Type it again</label>
+        <input type="password" id="confirm" name="confirm" minlength="${PASSWORD_MIN}" maxlength="${PASSWORD_MAX}" autocomplete="new-password" required>
+        <button type="submit">Save password</button>
+      </form>
+      ${first ? "" : `<p class="alt"><a href="/portal/dashboard">Back to dashboard</a></p>`}
+    </div>`;
+  return html(shell(first ? "Set password" : "Change password", body));
 }
 
 function signupPage(env: Env, flash: string | null): Response {
@@ -397,6 +561,7 @@ function shell(title: string, body: string): string {
   .login .mark::after{content:"";position:absolute;left:50%;top:50%;width:26px;height:13px;border:2px solid #faf7f1;border-bottom:0;border-radius:26px 26px 0 0;transform:translate(-50%,-50%)}
   .login h1{font-size:22px}
   .login .sub{font-size:14px;color:#7a7067;margin:8px 0 20px}
+  .login label{display:block;font-size:13px;font-weight:600;margin:0 0 5px}
   .login input{width:100%;padding:11px 13px;border:1px solid #ddd5c2;border-radius:6px;font-size:15px;margin-bottom:12px}
   .login input:focus{outline:none;border-color:#c9462c}
   .login .cf-turnstile{margin-bottom:12px}
@@ -405,6 +570,10 @@ function shell(title: string, body: string): string {
   .login .alt{font-size:13px;color:#7a7067;margin:16px 0 0;text-align:center}
   .login .alt a{color:#c9462c}
   .flash{background:#e0eddb;border:1px solid #b5cba6;color:#2f4a3c;padding:11px 14px;border-radius:6px;margin-bottom:16px;font-size:14px}
+  .flash.err{background:#fef3ef;border-color:#f0c2b5;color:#9a3412}
+  .actions{display:flex;gap:8px;align-items:center}
+  a.logout{display:inline-block;text-decoration:none}
+  .logout{line-height:1.4;font-family:inherit}
 </style></head><body><div class="wrap">${body}</div></body></html>`;
 }
 
