@@ -57,7 +57,11 @@ cron (every minute, weekdays 9–5 Central)
 fetch
  ├─ /u                       unsubscribe (GET shows confirm page, POST commits —
  │                           survives corporate link-scanners; RFC 8058 one-click)
- ├─ /audit                   audit-request intake (IP-throttled), emails upload link
+ ├─ /audit                   audit-request intake (IP-throttled), emails upload link;
+ │                           also the "send it to Signal" target for the site tools
+ ├─ /reminders/*             renewal reminders from the Spend Inventory tool
+ │                           (double opt-in, one-click stop -> suppressions,
+ │                           sent at most once from the 9am maintenance run)
  ├─ /upload/:token           single-use, 7-day upload page → R2
  ├─ /portal/*                client dashboard: email + password sign-in; first
  │                           sign-in and resets by emailed link; signed sessions

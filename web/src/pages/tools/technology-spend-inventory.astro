@@ -3,6 +3,7 @@ import Base from '../../layouts/Base.astro';
 import Nav from '../../components/Nav.astro';
 import Footer from '../../components/Footer.astro';
 import SendToSignal from '../../components/SendToSignal.astro';
+import { TURNSTILE_SITE_KEY } from '../../config';
 ---
 
 <Base
@@ -59,6 +60,30 @@ import SendToSignal from '../../components/SendToSignal.astro';
       <button type="button" id="clear" class="text-sm text-stone underline hover:text-signal">Clear everything</button>
     </div>
 
+    <section class="mt-14 border-t border-ink/10 pt-10 print:hidden" aria-labelledby="remind-heading">
+      <p class="mb-2 font-mono text-xs text-stone">Free</p>
+      <h2 id="remind-heading" class="display text-2xl font-medium mb-3">Get an email 90 days before each renewal</h2>
+      <p class="text-ink/75 leading-relaxed mb-6">
+        Most people miss the window to cancel or renegotiate. We will email you 90 days before each
+        contract end date you entered above. You confirm by email first, and every reminder has a
+        one-click unsubscribe.
+      </p>
+      <form id="remind-form" class="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end" novalidate>
+        <div>
+          <label class="block text-sm font-medium mb-2" for="remind-email">Email for reminders</label>
+          <input id="remind-email" name="email" type="email" autocomplete="email" required
+            class="w-full border border-ink/20 bg-transparent px-4 py-3 focus:border-signal outline-none" />
+        </div>
+        <button type="submit" class="rounded-sm bg-signal px-6 py-3.5 text-sm font-semibold text-paper hover:bg-ink transition-colors">
+          Remind me
+        </button>
+        {TURNSTILE_SITE_KEY && <div class="cf-turnstile sm:col-span-2" data-sitekey={TURNSTILE_SITE_KEY}></div>}
+        <p id="remind-status" role="status" aria-live="polite" class="text-sm text-stone sm:col-span-2">
+          Add a provider with a contract end date to turn this on.
+        </p>
+      </form>
+    </section>
+
     <SendToSignal
       heading="Want us to review this list?"
       body="Send your inventory as it stands. We reply within one business day with where you are paying more than you should and which renewals to start on first. Free, no obligation."
@@ -82,6 +107,7 @@ import SendToSignal from '../../components/SendToSignal.astro';
 <script>
   import { bindPrintButtons, formatCents, store, toCents } from '../../scripts/money';
   import { bindSendForm } from '../../scripts/send';
+  import { API_ORIGIN } from '../../config';
   bindPrintButtons();
 
   type Row = { provider: string; type: string; location: string; monthly: string; ends: string; account: string; contact: string; decision?: string };
@@ -185,6 +211,7 @@ import SendToSignal from '../../components/SendToSignal.astro';
     const sl = document.getElementById('soon-list')!;
     sl.classList.toggle('hidden', !soon.length);
     sl.replaceChildren(...soon.map((s) => Object.assign(document.createElement('p'), { textContent: s })));
+    remindHint();
   }
 
   // 123450 cents -> "1234.50" for spreadsheets (no float math).
@@ -232,6 +259,46 @@ import SendToSignal from '../../components/SendToSignal.astro';
       file: new File([csvText()], 'technology-spend-inventory.csv', { type: 'text/csv' }),
     };
   });
+  // ---- renewal reminders (double opt-in, handled by the worker) ----
+  const remindForm = document.getElementById('remind-form') as HTMLFormElement;
+  const remindStatus = document.getElementById('remind-status')!;
+  const upcoming = () => filled()
+    .filter((r) => { const d = daysUntil(r.ends); return d !== null && d >= 0; })
+    .map((r) => ({ provider: r.provider.trim() || 'Unnamed provider', ends: r.ends }));
+  function remindHint() {
+    if (!remindStatus) return;
+    const n = upcoming().length;
+    remindStatus.className = 'text-sm text-stone sm:col-span-2';
+    remindStatus.textContent = n
+      ? `Reminders for ${n} contract${n === 1 ? '' : 's'} with an upcoming end date.`
+      : 'Add a provider with a contract end date to turn this on.';
+  }
+  remindForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const items = upcoming();
+    const say = (ok: boolean, text: string) => {
+      remindStatus.className = `text-sm font-medium sm:col-span-2 ${ok ? 'text-moss' : 'text-signal'}`;
+      remindStatus.textContent = text;
+    };
+    if (!items.length) return say(false, 'Add at least one contract end date above first.');
+    if (!remindForm.reportValidity()) return;
+    const fd = new FormData(remindForm);
+    fd.set('items', JSON.stringify(items));
+    const btn = remindForm.querySelector('button[type=submit]') as HTMLButtonElement;
+    btn.disabled = true;
+    try {
+      const res = await fetch(`${API_ORIGIN}/reminders`, { method: 'POST', body: fd });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(res.status < 500 && data?.error ? data.error : '');
+      say(true, 'Check your inbox and press Confirm. Nothing is scheduled until you do.');
+    } catch (err) {
+      say(false, `${err instanceof Error && err.message ? err.message + '. ' : 'Something went wrong. '}Try again in a minute.`);
+      (window as unknown as { turnstile?: { reset: () => void } }).turnstile?.reset();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   document.getElementById('add')!.addEventListener('click', () => { rows.push(blank()); save(); render(); });
   document.getElementById('clear')!.addEventListener('click', () => {
     if (confirm('Clear every row? This cannot be undone.')) { rows = [blank()]; save(); render(); }

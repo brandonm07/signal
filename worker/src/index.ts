@@ -29,6 +29,7 @@ import {
 import { handleAdminUi, serveAuditDownload } from "./admin-ui";
 import { handlePortal } from "./portal";
 import { runCallBrief } from "./callbrief";
+import { handleReminderConfirm, handleReminderSignup, handleReminderStop } from "./reminders";
 
 export default {
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
@@ -85,6 +86,12 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (url.pathname === "/webhook/resend" && req.method === "POST") {
     return handleResendWebhook(req, env);
   }
+  // --- Renewal reminders (Spend Inventory tool; double opt-in) ---
+  if (url.pathname === "/reminders" && req.method === "POST") {
+    return withSiteOrigin(await handleReminderSignup(req, env), req);
+  }
+  if (url.pathname === "/reminders/confirm") return handleReminderConfirm(req, url, env);
+  if (url.pathname === "/reminders/stop") return handleReminderStop(req, url, env);
   if (url.pathname === "/audit" && req.method === "POST") {
     return withSiteOrigin(await handleAuditIntake(req, env), req);
   }
