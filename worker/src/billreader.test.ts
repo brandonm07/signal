@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "./index";
+import { handleAdminUi } from "./admin-ui";
+import { purgeOldUploads } from "./health";
+import { nowSec, signToken } from "./shared";
 import type { Env } from "./types";
 
 const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined } as unknown as ExecutionContext;
@@ -7,27 +10,70 @@ const URL_ = "https://api.signaladvise.com/bill-reader";
 
 afterEach(() => vi.unstubAllGlobals());
 
+type Row = Record<string, any>;
+
+// Stateful stand-in for the tables the reader touches: rate-limit counts,
+// bill_reads rows, and an R2 bucket.
 function fakeDb(opts: { ipCount?: number; dayCount?: number } = {}) {
-  const runs: string[] = [];
-  const stmt = (sql: string) => ({
-    bind: () => stmt(sql),
+  const runs: Array<{ sql: string; a: unknown[] }> = [];
+  const reads: Row[] = [];
+  let next = 1;
+  const find = (id: unknown) => reads.find((r) => r.id === Number(id));
+  const stmt = (sql: string, a: unknown[] = []) => ({
+    bind: (...x: unknown[]) => stmt(sql, x),
     first: async () => {
       if (sql.includes("COUNT(*)") && sql.includes("ip = ?1")) return { n: opts.ipCount ?? 0 };
       if (sql.includes("COUNT(*)")) return { n: opts.dayCount ?? 0 };
+      if (sql.includes("FROM bill_reads")) return find(a[0]) ?? null;
       return null;
     },
-    run: async () => { runs.push(sql); return { meta: { changes: 1 } }; },
+    all: async () => ({ results: sql.includes("FROM bill_reads") ? [...reads].reverse() : [] }),
+    run: async () => {
+      runs.push({ sql, a });
+      let changes = 1;
+      if (sql.includes("INSERT INTO bill_reads")) {
+        const [name, email, phone, company, filename, size, ip] = a;
+        reads.push({ id: next, name, email, phone, company, filename, size, ip, status: "reading", r2_key: null, wants_bid_at: null, created_at: 1796000000 });
+        return { meta: { changes: 1, last_row_id: next++ } };
+      }
+      if (sql.includes("UPDATE bill_reads SET r2_key")) find(a[0])!.r2_key = a[1];
+      if (sql.includes("UPDATE bill_reads SET status")) Object.assign(find(a[0])!, { status: a[1], provider: a[2], bill_period: a[3], negotiable_cents: a[4], carrier_fees_cents: a[5], read_json: a[6], error: a[7] });
+      if (sql.includes("SET wants_bid_at")) {
+        const r = find(a[0]);
+        changes = r && !r.wants_bid_at ? 1 : 0;
+        if (changes) r!.wants_bid_at = 1796000100;
+      }
+      return { meta: { changes, last_row_id: 0 } };
+    },
   });
-  return { runs, db: { prepare: stmt } };
+  return { runs, reads, db: { prepare: (sql: string) => stmt(sql) } };
+}
+
+function fakeBucket() {
+  const objects = new Map<string, string>();
+  return {
+    objects,
+    put: async (k: string, v: ArrayBuffer) => { objects.set(k, new TextDecoder().decode(v)); },
+    get: async (k: string) => (objects.has(k) ? { body: objects.get(k), httpMetadata: { contentType: "application/pdf" } } : null),
+    delete: async (k: string) => { objects.delete(k); },
+  };
 }
 
 function env(db: unknown, extra: Record<string, unknown> = {}): Env {
-  return { DB: db, ANTHROPIC_API_KEY: "sk-test", ...extra } as unknown as Env;
+  return {
+    DB: db, ANTHROPIC_API_KEY: "sk-test", AUDIT_UPLOADS: fakeBucket(),
+    PORTAL_SIGNING_SECRET: "portal_test_secret", ADMIN_SECRET: "admin_test_secret", RESEND_API_KEY: "re_test",
+    SENDER_NAME: "Signal", SENDER_EMAIL: "info@signaladvise.com", REPLY_TO: "info@signaladvise.com",
+    ...extra,
+  } as unknown as Env;
 }
 
-function upload(name: string, type: string, bytes = "%PDF-1.4 fake") {
+const CONTACT = { name: "Pat Lee", email: "pat@example.com", phone: "(816) 555-0123", company: "Acme Co" };
+
+function upload(name: string, type: string, bytes = "%PDF-1.4 fake", contact: Record<string, string> = CONTACT) {
   const fd = new FormData();
   fd.set("file", new File([bytes], name, { type }));
+  for (const [k, v] of Object.entries(contact)) fd.set(k, v);
   return new Request(URL_, { method: "POST", body: fd, headers: { origin: "https://signaladvise.com", "cf-connecting-ip": "1.2.3.4" } });
 }
 
@@ -150,5 +196,132 @@ describe("AI bill reader", () => {
     const { db } = fakeDb();
     const res = await worker.fetch(upload("bill.pdf", "application/pdf"), env(db), ctx);
     expect(res.status).toBe(502);
+  });
+});
+
+describe("bill reader: contact details and saved uploads", () => {
+  it("requires a name, email, and phone before reading", async () => {
+    const calls = stubClaude(ok(READ));
+    const { db, reads } = fakeDb();
+    for (const missing of ["name", "email", "phone"]) {
+      const c: Record<string, string> = { ...CONTACT };
+      delete c[missing];
+      const res = await worker.fetch(upload("bill.pdf", "application/pdf", "%PDF", c), env(db), ctx);
+      expect(res.status).toBe(400);
+    }
+    const bad = await worker.fetch(upload("bill.pdf", "application/pdf", "%PDF", { ...CONTACT, phone: "12345" }), env(db), ctx);
+    expect(bad.status).toBe(400);
+    expect(calls).toHaveLength(0);
+    expect(reads).toHaveLength(0);
+  });
+
+  it("saves who uploaded, the file, and the read, and returns a bid token", async () => {
+    stubClaude(ok(READ));
+    const { db, reads } = fakeDb();
+    const e = env(db);
+    const res = await worker.fetch(upload("bill.pdf", "application/pdf"), e, ctx);
+    const body = (await res.json()) as any;
+    expect(res.status).toBe(200);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({ name: "Pat Lee", email: "pat@example.com", phone: "(816) 555-0123", company: "Acme Co", status: "read", provider: "Spectrum Business", negotiable_cents: 650 });
+    expect((e.AUDIT_UPLOADS as any).objects.get(reads[0].r2_key)).toBe("%PDF-1.4 fake");
+    expect(body.read_id).toBe(1);
+    expect(typeof body.bid_token).toBe("string");
+  });
+
+  it("keeps the upload even when the read fails", async () => {
+    stubClaude({ type: "error" }, 529);
+    const { db, reads } = fakeDb();
+    const res = await worker.fetch(upload("bill.pdf", "application/pdf"), env(db), ctx);
+    expect(res.status).toBe(502);
+    expect(reads[0]).toMatchObject({ status: "failed", name: "Pat Lee" });
+    expect(reads[0].r2_key).toBeTruthy();
+  });
+});
+
+describe("asking for bids", () => {
+  async function readOnce() {
+    const sent: Array<{ to: string; subject: string; text: string }> = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (String(url).includes("anthropic")) return new Response(JSON.stringify(ok(READ)));
+      sent.push(JSON.parse(String(init.body)));
+      return new Response("{}");
+    });
+    const { db, reads } = fakeDb();
+    const e = env(db);
+    const body = (await (await worker.fetch(upload("bill.pdf", "application/pdf"), e, ctx)).json()) as any;
+    return { e, reads, sent, token: body.bid_token as string };
+  }
+  const bid = (token: string) => {
+    const fd = new FormData();
+    fd.set("token", token);
+    return new Request(`${URL_}/bid`, { method: "POST", body: fd, headers: { origin: "https://signaladvise.com" } });
+  };
+
+  it("marks the upload and emails the owner the contact details, once", async () => {
+    const { e, reads, sent, token } = await readOnce();
+    const res = await worker.fetch(bid(token), e, ctx);
+    expect(res.status).toBe(200);
+    expect(reads[0].wants_bid_at).toBeTruthy();
+    const mail = sent.filter((m) => m.subject.includes("bid"));
+    expect(mail).toHaveLength(1);
+    expect(mail[0].text).toContain("Pat Lee");
+    expect(mail[0].text).toContain("(816) 555-0123");
+    expect(mail[0].text).toContain("$6.50");
+    await worker.fetch(bid(token), e, ctx); // a second tap does not email again
+    expect(sent.filter((m) => m.subject.includes("bid"))).toHaveLength(1);
+  });
+
+  it("rejects a forged or wrong-kind token", async () => {
+    const { e, reads } = await readOnce();
+    const res = await worker.fetch(bid("not-a-token"), e, ctx);
+    expect(res.status).toBe(400);
+    const portal = await signToken("portal_test_secret", { typ: "s", cid: 1, exp: nowSec() + 60 });
+    expect((await worker.fetch(bid(portal), e, ctx)).status).toBe(400);
+    expect(reads[0].wants_bid_at).toBeNull();
+  });
+});
+
+describe("admin: bill reader page", () => {
+  it("lists uploads with contact details, escaped, behind the admin login", async () => {
+    stubClaude(ok(READ));
+    const { db } = fakeDb();
+    const e = env(db);
+    await worker.fetch(upload("bill.pdf", "application/pdf", "%PDF", { ...CONTACT, name: "<b>Pat</b>" }), e, ctx);
+    const anon = await handleAdminUi(new Request("https://api.signaladvise.com/admin/ui/bill-reads"), e);
+    expect(anon.status).toBe(302);
+    const session = await signToken("admin_test_secret", { adm: true, exp: nowSec() + 3600 });
+    const res = await handleAdminUi(new Request("https://api.signaladvise.com/admin/ui/bill-reads", { headers: { cookie: `sa_admin=${session}` } }), e);
+    const html = await res.text();
+    expect(html).toContain("&lt;b&gt;Pat&lt;/b&gt;");
+    expect(html).toContain("pat@example.com");
+    expect(html).toContain("Spectrum Business");
+    const detail = await handleAdminUi(new Request("https://api.signaladvise.com/admin/ui/bill-reads/1", { headers: { cookie: `sa_admin=${session}` } }), e);
+    expect(await detail.text()).toContain("Regulatory Recovery Fee");
+    const dl = await handleAdminUi(new Request("https://api.signaladvise.com/admin/ui/bill-reads/1/download", { headers: { cookie: `sa_admin=${session}` } }), e);
+    expect(dl.headers.get("content-disposition")).toMatch(/^attachment;/);
+  });
+});
+
+describe("90-day file retention", () => {
+  it("deletes uploaded files older than 90 days and clears their keys", async () => {
+    const deleted: string[] = [];
+    const runs: Array<{ sql: string; a: unknown[] }> = [];
+    const old = [{ id: 7, r2_key: "audit-7/x.pdf" }];
+    const oldReads = [{ id: 3, r2_key: "bill-reads/3/y.pdf" }];
+    const db = {
+      prepare: (sql: string) => ({
+        bind: (...a: unknown[]) => ({
+          all: async () => ({ results: sql.includes("FROM audit_requests") ? old : sql.includes("FROM bill_reads") ? oldReads : [] }),
+          run: async () => { runs.push({ sql, a }); return { meta: { changes: 1 } }; },
+        }),
+      }),
+    };
+    const e = { DB: db, AUDIT_UPLOADS: { delete: async (k: string) => { deleted.push(k); } } } as unknown as Env;
+    const n = await purgeOldUploads(e);
+    expect(n).toBe(2);
+    expect(deleted.sort()).toEqual(["audit-7/x.pdf", "bill-reads/3/y.pdf"]);
+    expect(runs.some((r) => r.sql.includes("UPDATE audit_requests SET r2_key = NULL") && r.a[0] === 7)).toBe(true);
+    expect(runs.some((r) => r.sql.includes("UPDATE bill_reads SET r2_key = NULL") && r.a[0] === 3)).toBe(true);
   });
 });

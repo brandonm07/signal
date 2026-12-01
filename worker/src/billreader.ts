@@ -2,14 +2,16 @@
 // site and gets every line back, marked as a government tax, a negotiable
 // carrier fee, an add-on to check, or the service itself.
 //
-// - The file is sent to Claude to read and is NOT stored here. It reaches us
-//   only if the visitor then chooses "send it to Signal" (the /audit intake).
+// - Name, email, and phone are required. Every upload is saved (bill_reads +
+//   R2) and listed in the admin UI; files are deleted after 90 days.
+// - After the read, "Yes, get me bids" (POST /bill-reader/bid, signed token)
+//   flags the upload and emails the owner the contact details.
 // - Spend is capped: 3 reads per IP per hour and 200 per day site-wide, via
 //   login_attempts, plus the Turnstile check once it is configured.
 // - Money stays integer cents: the schema asks for integer cents and every
 //   total shown is recomputed here from the items, never taken from the model.
 import type { Env } from "./types";
-import { TURNSTILE_FIELD, verifyTurnstile } from "./shared";
+import { notifyOwner, nowSec, signToken, TURNSTILE_FIELD, verifyToken, verifyTurnstile } from "./shared";
 
 const MODEL = "claude-opus-5-5";
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -104,6 +106,33 @@ function asRead(v: unknown): Read | null {
   return r;
 }
 
+// Bid tokens let the browser that ran a read ask for bids on that read only.
+// Same key as portal tokens; typ keeps the kinds apart.
+const BID_TTL = 30 * 24 * 60 * 60;
+function secret(env: Env): string {
+  return env.PORTAL_SIGNING_SECRET || env.ADMIN_SECRET;
+}
+
+function dollars(cents: number): string {
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(cents);
+  return `${sign}$${Math.floor(abs / 100).toLocaleString("en-US")}.${String(abs % 100).padStart(2, "0")}`;
+}
+
+type Contact = { name: string; email: string; phone: string; company: string };
+
+function readContact(form: FormData): Contact | string {
+  const name = String(form.get("name") ?? "").trim().slice(0, 120);
+  const email = String(form.get("email") ?? "").trim().toLowerCase().slice(0, 254);
+  const phone = String(form.get("phone") ?? "").trim().slice(0, 40);
+  const company = String(form.get("company") ?? "").trim().slice(0, 200);
+  if (!name) return "enter your name";
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return "enter a valid email";
+  const digits = phone.replace(/\D/g, "").length;
+  if (digits < 10 || digits > 15) return "enter a phone number we can reach you at";
+  return { name, email, phone, company };
+}
+
 export async function handleBillReader(req: Request, env: Env): Promise<Response> {
   if (!env.ANTHROPIC_API_KEY) return json({ error: "the bill reader is not available right now" }, 503);
   const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
@@ -134,6 +163,8 @@ export async function handleBillReader(req: Request, env: Env): Promise<Response
   if (!(await verifyTurnstile(env, String(form.get(TURNSTILE_FIELD) ?? ""), ip))) {
     return json({ error: "bot check failed: refresh the page and try again" }, 403);
   }
+  const contact = readContact(form);
+  if (typeof contact === "string") return json({ error: contact }, 400);
   // Workers types declare form values as strings; uploads arrive as File.
   const file = form.get("file") as unknown as File | string | null;
   if (!file || typeof file === "string") return json({ error: "attach a bill" }, 400);
@@ -145,6 +176,31 @@ export async function handleBillReader(req: Request, env: Env): Promise<Response
   if (file.size === 0 || file.size > MAX_BYTES) return json({ error: "the file must be under 10MB" }, 413);
 
   await env.DB.prepare(`INSERT INTO login_attempts (ip, outcome) VALUES (?1, 'bill_reader')`).bind(ip).run();
+
+  // Save who uploaded and the file before reading, so a failed read still
+  // leaves the owner a lead to follow up on.
+  const ins = await env.DB.prepare(
+    `INSERT INTO bill_reads (name, email, phone, company, filename, size, ip)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+  )
+    .bind(contact.name, contact.email, contact.phone, contact.company || null, file.name.slice(0, 200), file.size, ip)
+    .run();
+  const id = Number(ins.meta.last_row_id);
+  const bytes = await file.arrayBuffer();
+  const key = `bill-reads/${id}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80)}`;
+  await env.AUDIT_UPLOADS.put(key, bytes, {
+    httpMetadata: { contentType: kind.media },
+    customMetadata: { billReadId: String(id), email: contact.email, originalFilename: file.name },
+  });
+  await env.DB.prepare(`UPDATE bill_reads SET r2_key = ?2 WHERE id = ?1`).bind(id, key).run();
+
+  const finish = (status: string, r: Omit<Read, "items"> & { items: Item[] } | null, error: string | null, neg = 0, fees = 0) =>
+    env.DB.prepare(
+      `UPDATE bill_reads SET status = ?2, provider = ?3, bill_period = ?4, negotiable_cents = ?5,
+              carrier_fees_cents = ?6, read_json = ?7, error = ?8 WHERE id = ?1`,
+    )
+      .bind(id, status, r?.provider ?? null, r?.bill_period ?? null, r ? neg : null, r ? fees : null, r ? JSON.stringify(r) : null, error)
+      .run();
 
   let res: Response;
   try {
@@ -167,7 +223,7 @@ export async function handleBillReader(req: Request, env: Env): Promise<Response
           {
             role: "user",
             content: [
-              { type: kind.block, source: { type: "base64", media_type: kind.media, data: toBase64(await file.arrayBuffer()) } },
+              { type: kind.block, source: { type: "base64", media_type: kind.media, data: toBase64(bytes) } },
               { type: "text", text: "Read this bill." },
             ],
           },
@@ -176,15 +232,19 @@ export async function handleBillReader(req: Request, env: Env): Promise<Response
     });
   } catch (err) {
     console.error("bill reader: network error", err);
+    await finish("failed", null, "network error");
     return json({ error: "could not reach the reader; try again in a minute" }, 502);
   }
   if (!res.ok) {
-    console.error("bill reader: API error", res.status, await res.text());
+    const detail = await res.text();
+    console.error("bill reader: API error", res.status, detail);
+    await finish("failed", null, `API ${res.status}`);
     return json({ error: "the reader is busy; try again in a minute" }, 502);
   }
 
   const msg = (await res.json()) as { stop_reason?: string; content?: Array<{ type: string; text?: string }> };
   if (msg.stop_reason === "refusal") {
+    await finish("failed", null, "refusal");
     return json({ error: "the reader could not process this file; send it to us instead and we will read it" }, 422);
   }
   const text = msg.content?.find((b) => b.type === "text")?.text ?? "";
@@ -196,6 +256,7 @@ export async function handleBillReader(req: Request, env: Env): Promise<Response
   }
   if (!read) {
     console.error("bill reader: unexpected reply", msg.stop_reason);
+    await finish("failed", null, `unexpected reply (${msg.stop_reason ?? "unknown"})`);
     return json({ error: "the reader could not make sense of this file; try a clearer copy or send it to us" }, 502);
   }
 
@@ -207,20 +268,64 @@ export async function handleBillReader(req: Request, env: Env): Promise<Response
     note: i.note.slice(0, 300),
   }));
   const sum = (f: (i: Item) => boolean) => items.filter(f).reduce((s, i) => s + i.amount_cents, 0);
-  return json(
-    {
-      is_bill: read.is_bill,
-      provider: read.provider.slice(0, 120),
-      bill_period: read.bill_period.slice(0, 60),
-      summary: read.summary.slice(0, 800),
-      items,
-      printed_total_cents: read.total_cents,
-      items_total_cents: sum(() => true),
-      carrier_fees_cents: sum((i) => i.kind === "carrier_fee"),
-      negotiable_fees_cents: sum((i) => i.kind === "carrier_fee" && i.negotiable === "yes"),
-      add_ons_cents: sum((i) => i.kind === "add_on"),
-      taxes_cents: sum((i) => i.kind === "tax"),
-    },
-    200,
+  const result = {
+    is_bill: read.is_bill,
+    provider: read.provider.slice(0, 120),
+    bill_period: read.bill_period.slice(0, 60),
+    summary: read.summary.slice(0, 800),
+    items,
+    printed_total_cents: read.total_cents,
+    items_total_cents: sum(() => true),
+    carrier_fees_cents: sum((i) => i.kind === "carrier_fee"),
+    negotiable_fees_cents: sum((i) => i.kind === "carrier_fee" && i.negotiable === "yes"),
+    add_ons_cents: sum((i) => i.kind === "add_on"),
+    taxes_cents: sum((i) => i.kind === "tax"),
+  };
+  await finish(
+    read.is_bill ? "read" : "not_bill",
+    { is_bill: result.is_bill, provider: result.provider, bill_period: result.bill_period, summary: result.summary, total_cents: read.total_cents, items },
+    null,
+    result.negotiable_fees_cents,
+    result.carrier_fees_cents,
   );
+  const bid_token = await signToken(secret(env), { typ: "bid", rid: id, exp: nowSec() + BID_TTL });
+  return json({ ...result, read_id: id, bid_token }, 200);
+}
+
+// ---------- "Yes, get me bids" (POST /bill-reader/bid) ----------
+
+export async function handleBidRequest(req: Request, env: Env): Promise<Response> {
+  let token = "";
+  try {
+    token = String((await req.formData()).get("token") ?? "");
+  } catch {
+    return json({ error: "bad request body" }, 400);
+  }
+  const p = await verifyToken(secret(env), token);
+  if (!p || p.typ !== "bid" || typeof p.rid !== "number") return json({ error: "this link has expired; reply to us by email instead" }, 400);
+
+  const marked = await env.DB.prepare(
+    `UPDATE bill_reads SET wants_bid_at = unixepoch() WHERE id = ?1 AND wants_bid_at IS NULL`,
+  )
+    .bind(p.rid)
+    .run();
+  if ((marked.meta.changes ?? 0) > 0) {
+    const r = await env.DB.prepare(`SELECT * FROM bill_reads WHERE id = ?1`).bind(p.rid).first<{
+      name: string; email: string; phone: string; company: string | null; provider: string | null;
+      bill_period: string | null; negotiable_cents: number | null; carrier_fees_cents: number | null;
+    }>();
+    if (r) {
+      await notifyOwner(
+        env,
+        `New bid request from the bill reader: ${r.company || r.name}`,
+        `${r.name} asked for competing bids after reading their bill.\n\n` +
+          `Name: ${r.name}\nCompany: ${r.company || "-"}\nEmail: ${r.email}\nPhone: ${r.phone}\n\n` +
+          `Bill: ${[r.provider, r.bill_period].filter(Boolean).join(", ") || "-"}\n` +
+          `Negotiable carrier fees found: ${dollars(r.negotiable_cents ?? 0)}/month ` +
+          `(all carrier fees ${dollars(r.carrier_fees_cents ?? 0)}/month)\n\n` +
+          `Full read and the bill: https://api.signaladvise.com/admin/ui/bill-reads/${p.rid}`,
+      );
+    }
+  }
+  return json({ ok: true }, 200);
 }

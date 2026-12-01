@@ -136,6 +136,10 @@ async function maybeRunRetention(env: Env): Promise<void> {
   const oneYear = 365 * DAY_SECONDS;
   const ninetyDays = 90 * DAY_SECONDS;
 
+  // Uploaded bills first (before their rows can be deleted below): the site
+  // promises files are kept no longer than 90 days.
+  const filesDel = await purgeOldUploads(env);
+
   // Rows older than their retention windows. send_log and email_events are
   // included so the append-only logs can't grow without bound.
   const auditDel = await env.DB.prepare(
@@ -153,6 +157,9 @@ async function maybeRunRetention(env: Env): Promise<void> {
   const eventsDel = await env.DB.prepare(
     `DELETE FROM email_events WHERE created_at < unixepoch() - ?1`,
   ).bind(oneYear).run();
+  const billReadsDel = await env.DB.prepare(
+    `DELETE FROM bill_reads WHERE created_at < unixepoch() - ?1`,
+  ).bind(oneYear).run();
 
   await setState(env, KEY_LAST_RETENTION, now);
 
@@ -162,7 +169,9 @@ async function maybeRunRetention(env: Env): Promise<void> {
     (repliesDel.meta.changes ?? 0) +
     (loginDel.meta.changes ?? 0) +
     (sendLogDel.meta.changes ?? 0) +
-    (eventsDel.meta.changes ?? 0);
+    (eventsDel.meta.changes ?? 0) +
+    (billReadsDel.meta.changes ?? 0) +
+    filesDel;
   if (total > 0) {
     await notifyOwner(
       env,
@@ -172,9 +181,31 @@ async function maybeRunRetention(env: Env): Promise<void> {
         `replies (>1y old): ${repliesDel.meta.changes ?? 0}\n` +
         `login_attempts (>90d old): ${loginDel.meta.changes ?? 0}\n` +
         `send_log (>1y old): ${sendLogDel.meta.changes ?? 0}\n` +
-        `email_events (>1y old): ${eventsDel.meta.changes ?? 0}\n`,
+        `email_events (>1y old): ${eventsDel.meta.changes ?? 0}\n` +
+        `bill_reads (>1y old): ${billReadsDel.meta.changes ?? 0}\n` +
+        `uploaded bill files (>90d old): ${filesDel}\n`,
     );
   }
+}
+
+// Deletes uploaded bills older than 90 days from R2 (free-review uploads and
+// bill reader uploads) and clears their keys; the rows stay for the admin.
+// Returns how many files were deleted. Bounded per run; the rest go next week.
+export async function purgeOldUploads(env: Env): Promise<number> {
+  let n = 0;
+  for (const table of ["audit_requests", "bill_reads"] as const) {
+    const rs = await env.DB.prepare(
+      `SELECT id, r2_key FROM ${table} WHERE r2_key IS NOT NULL AND created_at < unixepoch() - ?1 LIMIT 500`,
+    )
+      .bind(90 * DAY_SECONDS)
+      .all<{ id: number; r2_key: string }>();
+    for (const row of rs.results ?? []) {
+      await env.AUDIT_UPLOADS.delete(row.r2_key);
+      await env.DB.prepare(`UPDATE ${table} SET r2_key = NULL WHERE id = ?1`).bind(row.id).run();
+      n++;
+    }
+  }
+  return n;
 }
 
 async function maybeRunHealthcheck(env: Env): Promise<void> {

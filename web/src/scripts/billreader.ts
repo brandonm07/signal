@@ -1,15 +1,15 @@
-// Drives components/BillReader.astro: pick or drop a file, post it to the
-// worker's /bill-reader, render the classified lines, then offer the
-// "send it to Signal" hand-off with the same file attached.
+// Drives components/BillReader.astro: contact details plus a bill go to the
+// worker's /bill-reader (which saves both for the owner), the classified lines
+// render, then one quiet offer: "Yes, get me bids" (POST /bill-reader/bid).
 import { API_ORIGIN } from '../config';
 import { formatCents } from './money';
-import { bindSendForm } from './send';
 
 type Item = { label: string; amount_cents: number; kind: string; negotiable: string; note: string };
 type Read = {
   is_bill: boolean; provider: string; bill_period: string; summary: string; items: Item[];
   printed_total_cents: number; items_total_cents: number; carrier_fees_cents: number;
   negotiable_fees_cents: number; add_ons_cents: number; taxes_cents: number;
+  read_id: number; bid_token: string;
 };
 
 const KIND_LABEL: Record<string, string> = {
@@ -96,6 +96,9 @@ function render(r: Read) {
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!file) return say('error', 'Choose a bill first.');
+  if (!form.reportValidity()) return;
+  const digits = ($<HTMLInputElement>('br-phone').value.match(/\d/g) ?? []).length;
+  if (digits < 10) { $<HTMLInputElement>('br-phone').focus(); return say('error', 'Enter a phone number with area code.'); }
   const fd = new FormData(form);
   fd.set('file', file);
   go.disabled = true;
@@ -123,16 +126,43 @@ form.addEventListener('submit', async (e) => {
   }
 });
 
-// Hand-off: the owner gets the reader's summary, and the bill itself attached.
-bindSendForm(() => {
-  if (!read || !file) return null;
-  return {
-    notes: [
-      'Sent from the AI bill reader.',
-      [read.provider, read.bill_period].filter(Boolean).join(' · '),
-      `Negotiable carrier fees: ${formatCents(read.negotiable_fees_cents)}/month; all carrier fees ${formatCents(read.carrier_fees_cents)}/month; taxes ${formatCents(read.taxes_cents)}/month.`,
-      `Reader summary: ${read.summary}`,
-    ].filter(Boolean).join('\n'),
-    file,
-  };
+// The one offer after a read. The worker emails the owner the contact
+// details; nothing more is asked of the visitor.
+const bidActions = $('br-bid-actions');
+const bidStatus = $('br-bid-status');
+const bidSay = (text: string, error = false) => {
+  bidStatus.className = `mt-4 text-[15px] ${error ? 'text-signal' : 'text-ink/80'}`;
+  bidStatus.textContent = text;
+};
+$('br-bid-no').addEventListener('click', () => {
+  bidActions.classList.add('hidden');
+  bidSay('No problem. Your read stays on this page, and you can reach us any time at info@signaladvise.com.');
 });
+$<HTMLButtonElement>('br-bid-yes').addEventListener('click', async () => {
+  if (!read) return;
+  const yes = $<HTMLButtonElement>('br-bid-yes');
+  yes.disabled = true;
+  yes.textContent = 'Sending…';
+  try {
+    const fd = new FormData();
+    fd.set('token', read.bid_token);
+    const res = await fetch(`${API_ORIGIN}/bill-reader/bid`, { method: 'POST', body: fd });
+    if (!res.ok) throw new Error();
+    bidActions.classList.add('hidden');
+    const first = ($<HTMLInputElement>('br-name-in').value.trim().split(/\s+/)[0]) || 'there';
+    bidSay(`Thanks, ${first}. We will be in touch within one business day to get started.`);
+  } catch {
+    yes.disabled = false;
+    yes.textContent = 'Yes, get me bids';
+    bidSay('That did not go through. Try again, or email info@signaladvise.com.', true);
+  }
+});
+
+// A new read starts with the offer showing again, button ready.
+form.addEventListener('submit', () => {
+  const yes = $<HTMLButtonElement>('br-bid-yes');
+  yes.disabled = false;
+  yes.textContent = 'Yes, get me bids';
+  bidActions.classList.remove('hidden');
+  bidStatus.className = 'hidden';
+}, { capture: true });
