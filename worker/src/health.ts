@@ -1,6 +1,7 @@
 // Periodic self-test and D1 backup. Runs inside the existing cron tick,
 // gated on stored timestamps so they fire once daily / once weekly regardless
 // of how many cron ticks happen.
+import { sendDueReminders } from "./reminders";
 import type { Env } from "./types";
 import { maybeRunRenewalAlerts } from "./contracts";
 import { maybeScoreLeads } from "./scorer";
@@ -37,6 +38,7 @@ export async function runPeriodicMaintenance(env: Env): Promise<void> {
   await maybeRunOutreachReport(env);
   await maybeScoreLeads(env);
   await maybeDailyCallBrief(env);
+  await sendDueReminders(env); // idempotent: each reminder is claimed before sending
 }
 
 const KEY_LAST_OUTREACH_REPORT = "last_outreach_report_ts";
