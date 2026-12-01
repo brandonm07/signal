@@ -73,7 +73,7 @@ const serviceSchema = [
 
   <!-- Hero over the particle wave, with a diagram of how work flows through an engagement. -->
   <section data-name="hero" class="relative overflow-hidden">
-    <canvas id="wave" class="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true"></canvas>
+    <canvas id="wave" data-wave class="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true"></canvas>
     <div class="relative container mx-auto max-w-6xl px-4 pb-16 pt-10 md:px-10 md:pt-16">
       <p class="mb-8 inline-flex items-center gap-2 rounded-md border border-ink/15 bg-ink/[0.04] px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.15em] text-stone">
         <span class="h-1.5 w-1.5 rounded-full bg-signal"></span> Telecom · Technology · AI <span class="text-ink/30">/</span> Kansas City
@@ -143,49 +143,7 @@ const serviceSchema = [
   </section>
 
   <script>
-    // Dotted wave field, drawn in perspective. Static frame for reduced motion;
-    // paused while off-screen or the tab is hidden.
-    const c = document.getElementById('wave') as HTMLCanvasElement | null;
-    const ctx = c?.getContext('2d');
-    if (c && ctx) {
-      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      let w = 0, h = 0, t = 0;
-      let visible = true;
-      const size = () => {
-        const r = devicePixelRatio || 1;
-        w = c.clientWidth; h = c.clientHeight;
-        c.width = w * r; c.height = h * r;
-        ctx.setTransform(r, 0, 0, r, 0, 0);
-      };
-      const draw = () => {
-        ctx.clearRect(0, 0, w, h);
-        const cols = 90, rows = 34;
-        for (let j = 0; j < rows; j++) {
-          const z = j / rows;
-          const persp = 0.35 + z * 0.9;
-          for (let i = 0; i < cols; i++) {
-            const x0 = (i / (cols - 1) - 0.5) * 2;
-            const y = Math.sin(x0 * 3 + t + j * 0.35) * 0.5 + Math.cos(x0 * 5 - t * 0.7 + j * 0.2) * 0.25;
-            const px = w / 2 + x0 * w * 0.75 * persp;
-            const py = h * 0.3 + z * h * 0.75 + y * 110 * persp;
-            ctx.fillStyle = `rgba(255,255,255,${0.08 + z * 0.55})`;
-            ctx.fillRect(px, py, 1.6 * persp, 1.6 * persp);
-          }
-        }
-        t += 0.012;
-        if (!still && visible && !document.hidden) requestAnimationFrame(draw);
-      };
-      const resume = () => { if (!still && visible && !document.hidden) requestAnimationFrame(draw); };
-      new IntersectionObserver(([e]) => {
-        const was = visible;
-        visible = e.isIntersecting;
-        if (!was) resume();
-      }).observe(c);
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
-      size();
-      addEventListener('resize', () => { size(); if (still) draw(); });
-      draw();
-    }
+    import '../scripts/wave';
 
     // Cycle the example status line in the flow diagram.
     const line = document.getElementById('agent-line');
@@ -267,8 +225,9 @@ const serviceSchema = [
   </script>
 
   <!-- [02] Selected work: figures confirmed by the owner as real engagements. -->
-  <section data-name="selected work" class="py-24">
-    <div class="container mx-auto max-w-6xl px-4 md:px-10">
+  <section data-name="selected work" class="relative overflow-hidden py-24">
+    <canvas data-wave data-wave-strength="0.6" data-wave-seed="2" class="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true"></canvas>
+    <div class="relative container mx-auto max-w-6xl px-4 md:px-10">
       <div class="mb-12 flex flex-wrap items-end justify-between gap-6">
         <div>
           <p class="mb-6 font-mono text-[11px] uppercase tracking-[0.15em] text-stone"><span class="text-signal">● [02]</span> Selected work</p>
@@ -293,8 +252,9 @@ const serviceSchema = [
   </section>
 
   <!-- Services -->
-  <section data-name="services" id="what-we-do" class="py-16">
-    <div class="container mx-auto max-w-6xl px-4 md:px-10">
+  <section data-name="services" id="what-we-do" class="relative overflow-hidden py-16">
+    <canvas data-wave data-wave-strength="0.5" data-wave-seed="4" class="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true"></canvas>
+    <div class="relative container mx-auto max-w-6xl px-4 md:px-10">
       <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">What we do</p>
       <h2 data-type id="ai" class="display mb-12 max-w-3xl scroll-mt-24 text-3xl font-light leading-tight md:text-5xl">
         What we can help with.
@@ -313,8 +273,9 @@ const serviceSchema = [
   </section>
 
   <!-- How an engagement works -->
-  <section data-name="how it works" id="how-it-works" class="py-16">
-    <div class="container mx-auto max-w-6xl px-4 md:px-10">
+  <section data-name="how it works" id="how-it-works" class="relative overflow-hidden py-16">
+    <canvas data-wave data-wave-strength="0.5" data-wave-seed="6" class="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true"></canvas>
+    <div class="relative container mx-auto max-w-6xl px-4 md:px-10">
       <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">How it works</p>
       <h2 data-type class="display mb-12 max-w-3xl text-3xl font-light leading-tight md:text-5xl">How working with us goes.</h2>
       <div data-frame class="grid gap-10 border-t border-ink/10 pt-10 md:grid-cols-3">
