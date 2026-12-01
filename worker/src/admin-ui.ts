@@ -70,6 +70,11 @@ export async function handleAdminUi(req: Request, env: Env): Promise<Response> {
   const cliSignout = path.match(/^\/clients\/(\d+)\/portal-signout$/);
   if (cliSignout && req.method === "POST") return await handlePortalSignout(parseInt(cliSignout[1], 10), req, env);
 
+  if (path === "/bill-reads" && req.method === "GET") return await serveBillReadList(env);
+  const brDetail = path.match(/^\/bill-reads\/(\d+)$/);
+  if (brDetail && req.method === "GET") return await serveBillReadDetail(parseInt(brDetail[1], 10), env);
+  const brDl = path.match(/^\/bill-reads\/(\d+)\/download$/);
+  if (brDl && req.method === "GET") return await serveBillReadDownload(parseInt(brDl[1], 10), env);
   const auditDl = path.match(/^\/audit\/(\d+)\/download$/);
   if (auditDl && req.method === "GET") return await serveAuditDownload(parseInt(auditDl[1], 10), env);
 
@@ -241,6 +246,7 @@ function layout(title: string, body: string, opts: { flash?: string | null; acti
     ${nav("Invoices", "/admin/ui/invoices")}
     ${nav("Clients", "/admin/ui/clients")}
     ${nav("Contracts", "/admin/ui/contracts")}
+    ${nav("Bill reader", "/admin/ui/bill-reads")}
   </nav>
   <span class="right">brandon@signaladvise.com · <form method="POST" action="/admin/ui/logout" style="display:inline"><button class="btn secondary" style="padding:4px 10px;font-size:12px">Log out</button></form></span>
 </header>
@@ -1300,9 +1306,106 @@ export async function serveAuditDownload(auditId: number, env: Env): Promise<Res
     .bind(auditId)
     .first<{ r2_key: string | null; uploaded_filename: string | null }>();
   if (!row || !row.r2_key) return new Response("not found", { status: 404 });
-  const obj = await env.AUDIT_UPLOADS.get(row.r2_key);
+  return serveStoredFile(env, row.r2_key, row.uploaded_filename || "invoice");
+}
+
+// ---------- bill reader uploads ----------
+
+type BillReadRow = {
+  id: number; name: string; email: string; phone: string; company: string | null;
+  filename: string; size: number; r2_key: string | null; status: string;
+  provider: string | null; bill_period: string | null; negotiable_cents: number | null;
+  carrier_fees_cents: number | null; read_json: string | null; error: string | null;
+  wants_bid_at: number | null; created_at: number;
+};
+
+function fmtDateTime(epoch: number): string {
+  return new Date(epoch * 1000).toLocaleString("en-US", {
+    month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago",
+  });
+}
+
+async function serveBillReadList(env: Env): Promise<Response> {
+  const rs = await env.DB.prepare(
+    `SELECT * FROM bill_reads ORDER BY created_at DESC LIMIT 300`,
+  ).all<BillReadRow>();
+  const rows = rs.results ?? [];
+  const tableRows = rows.length === 0
+    ? `<tr><td colspan="7"><div class="empty">No bill reader uploads yet.</div></td></tr>`
+    : rows.map((r) => `
+        <tr>
+          <td>${fmtDateTime(r.created_at)}</td>
+          <td><a href="/admin/ui/bill-reads/${r.id}">${esc(r.name)}</a>${r.company ? `<br><span style="color:#7a7067;font-size:12px">${esc(r.company)}</span>` : ""}</td>
+          <td><a href="mailto:${esc(r.email)}">${esc(r.email)}</a><br><a href="tel:${esc(r.phone.replace(/[^\d+]/g, ""))}">${esc(r.phone)}</a></td>
+          <td>${esc(r.provider) || "-"}</td>
+          <td class="amount">${r.negotiable_cents == null ? "-" : money(r.negotiable_cents)}</td>
+          <td><span class="badge ${esc(r.status)}">${esc(r.status)}</span></td>
+          <td>${r.wants_bid_at ? `<span class="badge paid">wants bids</span>` : ""}</td>
+        </tr>`).join("");
+  const bids = rows.filter((r) => r.wants_bid_at).length;
+  const body = `
+    <h1>Bill reader</h1>
+    <p style="color:#7a7067;font-size:12px" style="margin-bottom:16px">Everyone who used the AI bill reader. ${rows.length} shown, ${bids} asked for bids. Files are kept 90 days.</p>
+    <table>
+      <thead><tr><th>When</th><th>Name</th><th>Contact</th><th>Provider</th><th>Negotiable / mo</th><th>Read</th><th>Bids</th></tr></thead>
+      <tbody>${tableRows}</tbody>
+    </table>`;
+  return html(layout("Bill reader", body, { activeNav: "bill reader" }));
+}
+
+async function serveBillReadDetail(id: number, env: Env): Promise<Response> {
+  const r = await env.DB.prepare(`SELECT * FROM bill_reads WHERE id = ?1`).bind(id).first<BillReadRow>();
+  if (!r) return html(layout("Not found", "<h1>Not found</h1>"), 404);
+  let items: Array<{ label: string; amount_cents: number; kind: string; negotiable: string; note: string }> = [];
+  let summary = "";
+  try {
+    const read = JSON.parse(r.read_json ?? "null");
+    items = Array.isArray(read?.items) ? read.items : [];
+    summary = typeof read?.summary === "string" ? read.summary : "";
+  } catch { /* no read stored */ }
+  const itemRows = items.length === 0
+    ? `<tr><td colspan="4"><div class="empty">${r.error ? `Read failed: ${esc(r.error)}` : "No lines read."}</div></td></tr>`
+    : items.map((i) => `
+        <tr>
+          <td>${esc(i.label)}${i.note ? `<br><span style="color:#7a7067;font-size:12px">${esc(i.note)}</span>` : ""}</td>
+          <td>${esc(i.kind)}</td>
+          <td>${esc(i.negotiable)}</td>
+          <td class="amount">${money(i.amount_cents)}</td>
+        </tr>`).join("");
+  const body = `
+    <p style="margin-bottom:8px"><a href="/admin/ui/bill-reads">← All uploads</a></p>
+    <h1>${esc(r.company || r.name)}</h1>
+    <div class="meta-grid" style="margin:16px 0">
+      <div class="label-cell">Name</div><div>${esc(r.name)}</div>
+      <div class="label-cell">Company</div><div>${esc(r.company) || "-"}</div>
+      <div class="label-cell">Email</div><div><a href="mailto:${esc(r.email)}">${esc(r.email)}</a></div>
+      <div class="label-cell">Phone</div><div><a href="tel:${esc(r.phone.replace(/[^\d+]/g, ""))}">${esc(r.phone)}</a></div>
+      <div class="label-cell">Uploaded</div><div>${fmtDateTime(r.created_at)}</div>
+      <div class="label-cell">Asked for bids</div><div>${r.wants_bid_at ? fmtDateTime(r.wants_bid_at) : "No"}</div>
+      <div class="label-cell">Bill</div><div>${esc([r.provider, r.bill_period].filter(Boolean).join(", ")) || "-"}</div>
+      <div class="label-cell">Negotiable fees</div><div>${r.negotiable_cents == null ? "-" : money(r.negotiable_cents) + " / month"}</div>
+      <div class="label-cell">File</div><div>${r.r2_key
+        ? `<a class="btn secondary" href="/admin/ui/bill-reads/${r.id}/download">Download ${esc(r.filename)}</a>`
+        : `<span style="color:#7a7067;font-size:12px">${esc(r.filename)} (deleted after 90 days)</span>`}</div>
+    </div>
+    ${summary ? `<p style="margin:16px 0">${esc(summary)}</p>` : ""}
+    <table>
+      <thead><tr><th>Line</th><th>Kind</th><th>Negotiable</th><th>Amount</th></tr></thead>
+      <tbody>${itemRows}</tbody>
+    </table>`;
+  return html(layout(r.company || r.name, body, { activeNav: "bill reader" }));
+}
+
+async function serveBillReadDownload(id: number, env: Env): Promise<Response> {
+  const r = await env.DB.prepare(`SELECT r2_key, filename FROM bill_reads WHERE id = ?1`).bind(id).first<{ r2_key: string | null; filename: string }>();
+  if (!r?.r2_key) return new Response("not found", { status: 404 });
+  return serveStoredFile(env, r.r2_key, r.filename);
+}
+
+// Streams a stored upload as an attachment (never rendered inline).
+async function serveStoredFile(env: Env, key: string, filename: string): Promise<Response> {
+  const obj = await env.AUDIT_UPLOADS.get(key);
   if (!obj) return new Response("file missing", { status: 410 });
-  const filename = row.uploaded_filename || "invoice";
   // RFC 5987: ASCII fallback (strip control/quote/path chars) + UTF-8 encoded
   // form, so a crafted filename can't break out of the header.
   const asciiName = filename.replace(/[^\w.\-]/g, "_");

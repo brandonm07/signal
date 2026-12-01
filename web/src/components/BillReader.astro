@@ -1,10 +1,11 @@
 ---
-// AI bill reader. A visitor drops a bill; the worker's /bill-reader asks
-// Claude to read it and returns every line, classified. Nothing is stored
-// unless the visitor then presses "send it to Signal" below the result.
+// AI bill reader. A visitor gives a name, email, and phone, drops a bill, and
+// the worker's /bill-reader asks Claude to read it and returns every line,
+// classified. The upload and contact details are saved for the owner (admin
+// UI, Bill reader). After the read, one quiet offer: competing bids.
 // Behavior lives in scripts/billreader.ts.
 import { TURNSTILE_SITE_KEY } from '../config';
-import SendToSignal from './SendToSignal.astro';
+const field = 'w-full border border-ink/20 bg-transparent px-4 py-3 focus:border-signal outline-none';
 
 interface Props {
   headingTag?: 'h1' | 'h2';
@@ -32,6 +33,25 @@ const Heading = headingTag;
         <span id="br-name" class="mt-2 font-mono text-xs text-ink/80"></span>
         <input id="br-file" name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" class="sr-only" />
       </label>
+      <fieldset class="mt-6 grid gap-4 md:grid-cols-2">
+        <legend class="mb-3 text-sm text-ink/70">Where should we send follow-up questions about this bill?</legend>
+        <div>
+          <label class="block text-sm font-medium mb-2" for="br-name-in">Your name</label>
+          <input id="br-name-in" name="name" autocomplete="name" required class={field} />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-2" for="br-company">Company <span class="text-stone font-normal">(optional)</span></label>
+          <input id="br-company" name="company" autocomplete="organization" class={field} />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-2" for="br-email">Work email</label>
+          <input id="br-email" name="email" type="email" autocomplete="email" required class={field} />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-2" for="br-phone">Phone</label>
+          <input id="br-phone" name="phone" type="tel" autocomplete="tel" required class={field} />
+        </div>
+      </fieldset>
       {TURNSTILE_SITE_KEY && (
         <>
           <div class="cf-turnstile mt-4" data-sitekey={TURNSTILE_SITE_KEY}></div>
@@ -44,8 +64,8 @@ const Heading = headingTag;
           Read my bill
         </button>
         <p class="text-xs text-stone max-w-md">
-          The file is read by our AI provider and not stored by us unless you choose to send it
-          for a full review. <a href="/privacy" class="underline hover:text-ink">Privacy</a>
+          Your bill is read by our AI provider. We keep a copy and your details only to follow up
+          about this bill, and delete the file after 90 days. <a href="/privacy" class="underline hover:text-ink">Privacy</a>
         </p>
       </div>
       <p id="br-status" role="status" aria-live="polite" class="mt-5 hidden text-sm"></p>
@@ -65,10 +85,19 @@ const Heading = headingTag;
         Automated first pass. A person reads every bill we review, and the rate we would target
         comes from that review, not from this.
       </p>
-      <SendToSignal
-        heading="Want the full review on this bill?"
-        body="Send it to us as-is. Within one business day you get it back marked up by a person: every fee, which ones we would get removed, and the rate we would target. Free, no obligation."
-      />
+      <div id="br-bid" class="glass mt-10 p-8">
+        <h3 class="display text-2xl font-medium">Want to see what this bill could cost?</h3>
+        <p class="mt-3 max-w-2xl text-[15px] leading-relaxed text-ink/75">
+          We can take it to your current provider and a few others for competing bids, then bring you
+          the real numbers. It is how we have lowered bills for other businesses like yours. No
+          savings, no fee, and no obligation either way.
+        </p>
+        <div id="br-bid-actions" class="mt-6 flex flex-wrap items-center gap-4">
+          <button id="br-bid-yes" type="button" class="rounded-md bg-signal px-6 py-3 text-sm font-semibold text-paper hover:bg-signal/90">Yes, get me bids</button>
+          <button id="br-bid-no" type="button" class="text-sm text-stone underline underline-offset-4 hover:text-ink">Not now</button>
+        </div>
+        <p id="br-bid-status" role="status" aria-live="polite" class="mt-4 hidden text-[15px]"></p>
+      </div>
     </div>
   </div>
 </section>
