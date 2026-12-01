@@ -1,0 +1,195 @@
+---
+import Base from '../../layouts/Base.astro';
+import Nav from '../../components/Nav.astro';
+import Footer from '../../components/Footer.astro';
+---
+
+<Base
+  title="Technology Spend Inventory | Signal Advisory"
+  description="List every phone, internet, wireless, and cloud provider with cost, renewal date, and contact. Get monthly and annual totals, upcoming renewals, and a spreadsheet export."
+>
+  <Nav />
+
+  <section class="container mx-auto max-w-4xl px-6 pb-10 pt-20 md:px-10 md:pt-28">
+    <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone"><a href="/tools" class="hover:text-signal">← Tools</a></p>
+    <h1 class="display text-4xl font-light leading-[1.1] md:text-5xl">
+      Technology Spend<br />
+      <em class="text-signal not-italic font-medium">Inventory.</em>
+    </h1>
+    <p class="mt-8 max-w-2xl text-lg leading-relaxed text-ink/80">
+      The one-page list we build at the start of every engagement. Every provider, what it
+      costs each month, when the contract ends, and who to call. Once it is all in one place,
+      the decisions get much easier. It saves in this browser only; export it to keep a copy.
+    </p>
+    <div class="mt-8 flex flex-wrap gap-4 print:hidden">
+      <button type="button" data-print class="inline-block rounded-sm bg-signal px-6 py-3 text-sm font-semibold text-paper hover:bg-ink transition-colors">
+        Print or save as PDF
+      </button>
+      <button type="button" id="csv" class="inline-block rounded-sm border border-ink/30 px-6 py-3 text-sm font-semibold text-ink hover:bg-ink hover:text-paper transition-colors">
+        Download spreadsheet (CSV)
+      </button>
+    </div>
+  </section>
+
+  <section class="container mx-auto max-w-4xl px-6 md:px-10">
+    <div aria-live="polite" class="grid gap-4 border border-ink/10 p-6 sm:grid-cols-3">
+      <div><p class="text-xs uppercase tracking-wider text-stone">Monthly</p><p id="t-month" class="display mt-1 text-2xl">$0</p></div>
+      <div><p class="text-xs uppercase tracking-wider text-stone">Annual</p><p id="t-year" class="display mt-1 text-2xl">$0</p></div>
+      <div><p class="text-xs uppercase tracking-wider text-stone">Renewing in 6 months</p><p id="t-soon" class="display mt-1 text-2xl text-signal">0</p></div>
+    </div>
+    <p id="by-type" class="mt-3 text-sm text-stone"></p>
+    <div id="soon-list" class="mt-4 hidden border-l-2 border-signal pl-4 text-[15px] text-ink/80"></div>
+
+    <div id="rows" class="mt-8 grid gap-5"></div>
+    <div class="mt-6 flex flex-wrap gap-4 print:hidden">
+      <button type="button" id="add" class="rounded-sm border border-ink/30 px-5 py-2.5 text-sm font-semibold hover:bg-ink hover:text-paper">+ Add a provider</button>
+      <button type="button" id="clear" class="text-sm text-stone underline hover:text-signal">Clear everything</button>
+    </div>
+
+    <div class="mt-14 border-t border-ink/10 pt-10 pb-24 print:hidden">
+      <h2 class="display text-2xl font-medium mb-4">Want us to build this for you?</h2>
+      <p class="text-ink/75 leading-relaxed mb-6">
+        Send us your bills. We build the inventory, flag every renewal, and show you where you are
+        paying more than you should. The review is free.
+      </p>
+      <a href="/audit" class="inline-block rounded-sm bg-signal px-8 py-4 text-sm font-semibold text-paper hover:bg-ink transition-colors">
+        Get a free bill review →
+      </a>
+    </div>
+  </section>
+
+  <Footer />
+</Base>
+
+<style is:global>
+  @media print {
+    nav, footer { display: none !important; }
+    body { background: white; color: black; }
+    h1, h2, p, label, span, div { color: black !important; }
+    .row { page-break-inside: avoid; }
+    input, select { border: 1px solid #999 !important; color: black !important; background: white !important; }
+  }
+</style>
+
+<script>
+  import { bindPrintButtons, formatCents, store, toCents } from '../../scripts/money';
+  bindPrintButtons();
+
+  type Row = { provider: string; type: string; location: string; monthly: string; ends: string; account: string; contact: string };
+  const KEY = 'sa-spend-inventory-v1';
+  const TYPES = ['Internet', 'Phone', 'Wireless', 'Cloud / software', 'Security', 'Other'];
+  const COLS: [keyof Row, string, string][] = [
+    ['provider', 'Provider', 'e.g. Spectrum Business'],
+    ['location', 'Location', 'e.g. Main office'],
+    ['monthly', 'Monthly cost', '$0.00'],
+    ['ends', 'Contract ends', ''],
+    ['account', 'Account number', ''],
+    ['contact', 'Account contact', 'Name, phone, or email'],
+  ];
+  const field = 'w-full border border-ink/20 bg-transparent px-3 py-2.5 focus:border-signal outline-none';
+  const blank = (): Row => ({ provider: '', type: 'Internet', location: '', monthly: '', ends: '', account: '', contact: '' });
+
+  let rows: Row[] = (() => {
+    try { const v = JSON.parse(store.get(KEY) ?? ''); if (Array.isArray(v) && v.length) return v; } catch { /* none saved */ }
+    return [blank()];
+  })();
+  const save = () => store.set(KEY, JSON.stringify(rows));
+  const list = document.getElementById('rows')!;
+
+  function render() {
+    list.replaceChildren();
+    rows.forEach((r, i) => {
+      const card = document.createElement('div');
+      card.className = 'row border border-ink/10 p-5';
+      const grid = document.createElement('div');
+      grid.className = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-4';
+      const mk = (label: string, el: HTMLInputElement | HTMLSelectElement) => {
+        el.id = `r${i}-${label.replace(/\W+/g, '')}`;
+        el.className = field + (el.tagName === 'SELECT' ? ' bg-paper' : '');
+        const w = document.createElement('div');
+        w.append(Object.assign(document.createElement('label'), { htmlFor: el.id, textContent: label, className: 'block text-xs text-stone mb-1' }), el);
+        grid.append(w);
+      };
+      COLS.slice(0, 1).forEach(([k, label, ph]) => mk(label, input(r, k, ph)));
+      const sel = document.createElement('select');
+      TYPES.forEach((t) => sel.append(new Option(t, t, false, r.type === t)));
+      sel.addEventListener('change', () => { r.type = sel.value; save(); totals(); });
+      mk('Type', sel);
+      COLS.slice(1).forEach(([k, label, ph]) => mk(label, input(r, k, ph)));
+      const del = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Remove', className: 'mt-3 text-sm text-stone underline hover:text-signal print:hidden' });
+      del.addEventListener('click', () => { rows.splice(i, 1); if (!rows.length) rows.push(blank()); save(); render(); });
+      card.append(grid, del);
+      list.append(card);
+    });
+    totals();
+  }
+
+  function input(r: Row, k: keyof Row, ph: string): HTMLInputElement {
+    const el = Object.assign(document.createElement('input'), { value: r[k], placeholder: ph });
+    if (k === 'ends') el.type = 'date';
+    if (k === 'monthly') el.inputMode = 'decimal';
+    el.addEventListener('input', () => {
+      r[k] = el.value;
+      if (k === 'monthly') el.setAttribute('aria-invalid', String(el.value.trim() !== '' && toCents(el.value) === null));
+      save(); totals();
+    });
+    return el;
+  }
+
+  function daysUntil(date: string): number | null {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const [y, m, d] = date.split('-').map(Number);
+    const now = new Date();
+    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((Date.UTC(y, m - 1, d) - today) / 86400000);
+  }
+
+  function totals() {
+    let month = 0;
+    const byType = new Map<string, number>();
+    const soon: string[] = [];
+    for (const r of rows) {
+      const c = toCents(r.monthly) ?? 0;
+      month += c;
+      if (c) byType.set(r.type, (byType.get(r.type) ?? 0) + c);
+      const days = daysUntil(r.ends);
+      if (days !== null && days <= 180) {
+        const who = r.provider || 'Unnamed provider';
+        soon.push(days < 0 ? `${who}: ended ${-days} days ago, likely on month-to-month or auto-renewed.` : `${who}: ends in ${days} days. Start negotiating now.`);
+      }
+    }
+    document.getElementById('t-month')!.textContent = formatCents(month, true);
+    document.getElementById('t-year')!.textContent = formatCents(month * 12, true);
+    document.getElementById('t-soon')!.textContent = String(soon.length);
+    document.getElementById('by-type')!.textContent = [...byType].sort((a, b) => b[1] - a[1]).map(([t, c]) => `${t} ${formatCents(c, true)}`).join(' · ');
+    const sl = document.getElementById('soon-list')!;
+    sl.classList.toggle('hidden', !soon.length);
+    sl.replaceChildren(...soon.map((s) => Object.assign(document.createElement('p'), { textContent: s })));
+  }
+
+  // 123450 cents -> "1234.50" for spreadsheets (no float math).
+  const plain = (c: number) => `${c < 0 ? '-' : ''}${Math.floor(Math.abs(c) / 100)}.${String(Math.abs(c) % 100).padStart(2, '0')}`;
+
+  // CSV: quote every field, and neutralize leading = + - @ so a spreadsheet
+  // never runs a cell as a formula.
+  function csvCell(v: string): string {
+    const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  document.getElementById('csv')!.addEventListener('click', () => {
+    const head = ['Provider', 'Type', 'Location', 'Monthly cost', 'Annual cost', 'Contract ends', 'Account number', 'Account contact'];
+    const lines = rows.filter((r) => Object.values(r).some((v) => v && v !== 'Internet')).map((r) => {
+      const c = toCents(r.monthly);
+      return [r.provider, r.type, r.location, c === null ? r.monthly : plain(c), c === null ? '' : plain(c * 12), r.ends, r.account, r.contact].map(csvCell).join(',');
+    });
+    const blob = new Blob([[head.map(csvCell).join(','), ...lines].join('\r\n')], { type: 'text/csv' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'technology-spend-inventory.csv' });
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  document.getElementById('add')!.addEventListener('click', () => { rows.push(blank()); save(); render(); });
+  document.getElementById('clear')!.addEventListener('click', () => {
+    if (confirm('Clear every row? This cannot be undone.')) { rows = [blank()]; save(); render(); }
+  });
+  render();
+</script>

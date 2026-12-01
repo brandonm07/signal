@@ -1,0 +1,280 @@
+---
+import Base from '../../layouts/Base.astro';
+import Nav from '../../components/Nav.astro';
+import Footer from '../../components/Footer.astro';
+
+// kind: 'tax' = government pass-through, not negotiable.
+//       'carrier' = the carrier's own charge, negotiable.
+//       'partial' = real underlying cost, but the carrier's allocation is negotiable.
+// Ranges for carrier fees come from our own invoice reviews (see the blog post
+// on hidden line items). Government rates change, so none are quoted here.
+const fees = [
+  {
+    name: 'Regulatory Recovery Fee',
+    aka: 'Regulatory Cost Recovery Charge, Regulatory Compliance Fee, Universal Connectivity Recovery Fee',
+    kind: 'carrier',
+    what: 'The carrier recovering its own regulatory and compliance costs as a separate line instead of building them into the rate. It is not a tax, even though it is usually listed next to real ones.',
+    size: 'Typically 2 to 4% of recurring charges in our reviews.',
+    ask: '"We want the renewal priced with the Regulatory Recovery Fee removed or capped."',
+  },
+  {
+    name: 'Cost Assessment Charge',
+    aka: 'Administrative Cost Recovery, Administrative Fee',
+    kind: 'carrier',
+    what: 'Same idea as the regulatory recovery fee under a different label. Sometimes rolled into another line, so watch the total, not the name.',
+    size: 'Typically 1 to 3% of recurring charges in our reviews.',
+    ask: '"Remove the administrative and cost-assessment lines from the renewal pricing."',
+  },
+  {
+    name: 'Property Tax Allotment',
+    aka: 'Property Tax Recovery, Property Tax Surcharge',
+    kind: 'partial',
+    what: 'Carriers pay property tax on their network equipment and spread part of it across customers. The tax is real; how much of it lands on your bill is the carrier\'s choice and varies a lot between carriers.',
+    size: 'Typically 0.5 to 3.5% of recurring charges in our reviews.',
+    ask: '"Show me the methodology behind this allocation." Rarely waived outright, but often reduced.',
+  },
+  {
+    name: 'Network Access Recovery Fee',
+    aka: 'Network Infrastructure Charge, Network Access Fee',
+    kind: 'carrier',
+    what: 'Described as covering last-mile network upkeep. In practice it is margin on each circuit, and it often lingers on older accounts that were never renegotiated.',
+    size: 'Typically 1 to 2% of recurring charges in our reviews.',
+    ask: '"We do not want this line item on the renewal."',
+  },
+  {
+    name: 'Carrier Service Fee',
+    aka: 'Carrier Surcharge, Service Fee, Premium Support Fee',
+    kind: 'carrier',
+    what: 'A catch-all. Sometimes tied to a service tier you never asked for, sometimes tied to nothing at all.',
+    size: 'Typically 0.5 to 2% of recurring charges in our reviews.',
+    ask: '"What is this for?" In our reviews it is the line most often removed outright.',
+  },
+  {
+    name: 'Federal Universal Service Fund (USF)',
+    aka: 'Federal USF, Universal Service Charge',
+    kind: 'tax',
+    what: 'A federal program funding phone and internet access for rural areas, schools, and libraries. The percentage is set by the FCC and changes every quarter. Carriers pass it through.',
+    size: 'Set by the FCC; applies to the interstate portion of telecom services.',
+    ask: 'Not negotiable. Do check it is only applied to services that should carry it.',
+  },
+  {
+    name: 'State and local telecom taxes',
+    aka: 'State sales tax, municipal telecom tax, utility users tax',
+    kind: 'tax',
+    what: 'Taxes set by your state, county, or city. They vary by service address, which is why two locations can show different totals.',
+    size: 'Varies by address.',
+    ask: 'Not negotiable. Do check each site is taxed at its own address, and claim any exemption you qualify for.',
+  },
+  {
+    name: '911 / E911 fee',
+    aka: 'Emergency 911 Surcharge',
+    kind: 'tax',
+    what: 'Funds local emergency call centers. Usually charged per phone line or per number.',
+    size: 'Set by state or local government, usually per line.',
+    ask: 'Not negotiable. Do check you are not paying it on lines you have already cancelled.',
+  },
+  {
+    name: 'FCC Regulatory Fee',
+    aka: 'Federal Regulatory Fee',
+    kind: 'tax',
+    what: 'A government fee that carriers are allowed to pass through. Do not confuse it with the carrier\'s own "Regulatory Recovery Fee" above, which is negotiable.',
+    size: 'Small; set by the FCC.',
+    ask: 'Not negotiable. If you see both this and a "recovery" fee, only the recovery fee is negotiable.',
+  },
+  {
+    name: 'Subscriber Line Charge',
+    aka: 'SLC, Federal Access Charge, End User Common Line',
+    kind: 'partial',
+    what: 'A federally capped charge on traditional landlines. Legitimate to see on copper phone lines; it should not appear on VoIP or internet-only services.',
+    size: 'Capped per line by federal rules.',
+    ask: 'Confirm it only appears on actual copper lines, and that those lines are still in use.',
+  },
+];
+
+const label = { tax: 'Government tax', carrier: 'Carrier fee: negotiable', partial: 'Partly negotiable' } as const;
+const badge = {
+  tax: 'border-ink/20 text-stone',
+  carrier: 'border-signal/50 text-signal',
+  partial: 'border-moss/50 text-moss',
+} as const;
+---
+
+<Base
+  title="Invoice Fee Decoder | Signal Advisory"
+  description="Plain-English meanings for the fees on a business phone and internet bill. See which are government taxes and which are carrier charges you can negotiate, then total yours."
+>
+  <Nav />
+
+  <section class="container mx-auto max-w-3xl px-6 pb-10 pt-20 md:px-10 md:pt-28">
+    <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone"><a href="/tools" class="hover:text-signal">← Tools</a></p>
+    <h1 class="display text-4xl font-light leading-[1.1] md:text-5xl">
+      Invoice Fee<br />
+      <em class="text-signal not-italic font-medium">Decoder.</em>
+    </h1>
+    <p class="mt-8 max-w-2xl text-lg leading-relaxed text-ink/80">
+      Your carrier bill mixes real government taxes with fees the carrier invented. They look
+      alike on purpose. Find a line from your bill below to see which kind it is and what to say
+      about it. Then total up the negotiable ones.
+    </p>
+    <div class="mt-8 flex flex-wrap gap-4 print:hidden">
+      <button type="button" data-print class="inline-block rounded-sm bg-signal px-6 py-3 text-sm font-semibold text-paper hover:bg-ink transition-colors">
+        Print or save as PDF
+      </button>
+      <a href="/audit" class="inline-block rounded-sm border border-ink/30 px-6 py-3 text-sm font-semibold text-ink hover:bg-ink hover:text-paper transition-colors">
+        Have us decode your bill →
+      </a>
+    </div>
+  </section>
+
+  <section class="container mx-auto max-w-3xl px-6 md:px-10">
+    <div class="border-t border-ink/10 pt-8 print:hidden">
+      <label for="fee-search" class="block text-sm font-medium mb-2">Type a line item from your bill</label>
+      <input id="fee-search" type="search" autocomplete="off" placeholder="e.g. regulatory, property tax, USF"
+        class="w-full border border-ink/20 bg-transparent px-4 py-3 focus:border-signal outline-none" />
+      <div class="mt-4 flex flex-wrap gap-2 text-xs" role="group" aria-label="Filter by type">
+        <button type="button" data-kind="all" aria-pressed="true" class="kind-btn rounded-sm border border-ink/20 px-3 py-1.5">All</button>
+        <button type="button" data-kind="carrier" aria-pressed="false" class="kind-btn rounded-sm border border-ink/20 px-3 py-1.5">Negotiable</button>
+        <button type="button" data-kind="partial" aria-pressed="false" class="kind-btn rounded-sm border border-ink/20 px-3 py-1.5">Partly negotiable</button>
+        <button type="button" data-kind="tax" aria-pressed="false" class="kind-btn rounded-sm border border-ink/20 px-3 py-1.5">Government taxes</button>
+      </div>
+      <p id="fee-empty" class="mt-6 hidden text-ink/70">
+        No match. Not every carrier uses these exact names. <a href="/audit" class="text-signal underline">Send us the bill</a> and we will tell you what that line is.
+      </p>
+    </div>
+
+    <ul id="fee-list" class="mt-6 divide-y divide-ink/10 border-b border-ink/10">
+      {fees.map((f) => (
+        <li class="fee py-7" data-kind={f.kind} data-text={`${f.name} ${f.aka}`.toLowerCase()}>
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <h2 class="display text-xl font-medium">{f.name}</h2>
+            <span class={`flex-none rounded-sm border px-2 py-1 text-[10px] uppercase tracking-wider ${badge[f.kind as keyof typeof badge]}`}>
+              {label[f.kind as keyof typeof label]}
+            </span>
+          </div>
+          <p class="mt-1 text-sm text-stone">Also called: {f.aka}</p>
+          <p class="mt-4 leading-relaxed text-ink/80 text-[15px]">{f.what}</p>
+          <dl class="mt-4 grid gap-2 text-[15px] sm:grid-cols-[8rem_1fr]">
+            <dt class="text-stone">Size</dt><dd class="text-ink/80">{f.size}</dd>
+            <dt class="text-stone">What to do</dt><dd class="text-ink/80">{f.ask}</dd>
+          </dl>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="container mx-auto max-w-3xl px-6 pb-24 pt-16 md:px-10">
+    <p class="mb-2 font-mono text-xs text-stone">Calculator</p>
+    <h2 class="display text-2xl font-medium">What are the carrier fees costing you?</h2>
+    <p class="mt-3 text-ink/75 leading-relaxed">
+      From one monthly bill, enter the recurring service total (before taxes and fees) and each
+      negotiable carrier fee you found above. Nothing you type leaves this page.
+    </p>
+    <form id="calc" class="mt-8 grid gap-5" novalidate>
+      <div>
+        <label for="calc-base" class="block text-sm font-medium mb-2">Monthly recurring service charges</label>
+        <input id="calc-base" inputmode="decimal" placeholder="$0.00" class="w-full border border-ink/20 bg-transparent px-4 py-3 focus:border-signal outline-none" />
+      </div>
+      <div id="calc-rows" class="grid gap-3"></div>
+      <button type="button" id="calc-add" class="self-start text-sm text-signal underline print:hidden">+ Add another fee</button>
+      <div aria-live="polite" class="mt-2 grid gap-4 border border-ink/10 p-6 sm:grid-cols-3">
+        <div><p class="text-xs uppercase tracking-wider text-stone">Carrier fees / month</p><p id="out-month" class="display mt-1 text-2xl text-signal">$0.00</p></div>
+        <div><p class="text-xs uppercase tracking-wider text-stone">Per year</p><p id="out-year" class="display mt-1 text-2xl">$0.00</p></div>
+        <div><p class="text-xs uppercase tracking-wider text-stone">Share of service</p><p id="out-pct" class="display mt-1 text-2xl">-</p></div>
+      </div>
+      <p class="text-sm text-stone">
+        Watch for one trap: a carrier may drop these fees and raise the base rate to match.
+        Always compare total monthly cost, not individual lines.
+      </p>
+    </form>
+
+    <div class="mt-14 border-t border-ink/10 pt-10 print:hidden">
+      <h2 class="display text-2xl font-medium mb-4">Not sure what a line on your bill is?</h2>
+      <p class="text-ink/75 leading-relaxed mb-6">
+        Send us one bill. Within one business day we send it back marked up: every fee, which ones
+        to push on, and the rate we would target. Free, no obligation.
+      </p>
+      <a href="/audit" class="inline-block rounded-sm bg-signal px-8 py-4 text-sm font-semibold text-paper hover:bg-ink transition-colors">
+        Get a free bill review →
+      </a>
+    </div>
+  </section>
+
+  <Footer />
+</Base>
+
+<style is:global>
+  .kind-btn[aria-pressed='true'] { border-color: rgb(var(--signal)); color: rgb(var(--signal)); }
+  @media print {
+    nav, footer { display: none !important; }
+    body { background: white; color: black; }
+    h1, h2, p, li, dt, dd, span { color: black !important; }
+    .fee { page-break-inside: avoid; display: block !important; }
+    input { border: 1px solid #999 !important; color: black !important; }
+  }
+</style>
+
+<script>
+  import { bindPrintButtons, formatCents, toCents } from '../../scripts/money';
+  bindPrintButtons();
+
+  // ---- filter ----
+  const search = document.getElementById('fee-search') as HTMLInputElement;
+  const items = [...document.querySelectorAll<HTMLLIElement>('.fee')];
+  const empty = document.getElementById('fee-empty')!;
+  const kindBtns = [...document.querySelectorAll<HTMLButtonElement>('.kind-btn')];
+  let kind = 'all';
+  function filter() {
+    const q = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const li of items) {
+      const ok = (kind === 'all' || li.dataset.kind === kind) && (!q || li.dataset.text!.includes(q));
+      li.hidden = !ok;
+      if (ok) shown++;
+    }
+    empty.classList.toggle('hidden', shown > 0);
+  }
+  search.addEventListener('input', filter);
+  kindBtns.forEach((b) => b.addEventListener('click', () => {
+    kind = b.dataset.kind!;
+    kindBtns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    filter();
+  }));
+
+  // ---- calculator ----
+  const base = document.getElementById('calc-base') as HTMLInputElement;
+  const rows = document.getElementById('calc-rows')!;
+  const field = 'w-full border border-ink/20 bg-transparent px-4 py-3 focus:border-signal outline-none';
+  let n = 0;
+  function addRow(name = '') {
+    n++;
+    const wrap = document.createElement('div');
+    wrap.className = 'grid gap-3 sm:grid-cols-[1fr_10rem]';
+    const nameIn = Object.assign(document.createElement('input'), { className: field, placeholder: 'Fee name', value: name });
+    nameIn.setAttribute('aria-label', `Fee ${n} name`);
+    const amtIn = Object.assign(document.createElement('input'), { className: `${field} fee-amt`, placeholder: '$0.00', inputMode: 'decimal' });
+    amtIn.setAttribute('aria-label', `Fee ${n} monthly amount`);
+    wrap.append(nameIn, amtIn);
+    rows.append(wrap);
+  }
+  ['Regulatory Recovery Fee', 'Property Tax Allotment', 'Carrier Service Fee'].forEach(addRow);
+  document.getElementById('calc-add')!.addEventListener('click', () => addRow());
+
+  const outMonth = document.getElementById('out-month')!;
+  const outYear = document.getElementById('out-year')!;
+  const outPct = document.getElementById('out-pct')!;
+  function recalc() {
+    let fees = 0;
+    document.querySelectorAll<HTMLInputElement>('.fee-amt').forEach((i) => {
+      const c = toCents(i.value);
+      i.setAttribute('aria-invalid', String(i.value.trim() !== '' && c === null));
+      if (c && c > 0) fees += c;
+    });
+    const b = toCents(base.value);
+    base.setAttribute('aria-invalid', String(base.value.trim() !== '' && b === null));
+    outMonth.textContent = formatCents(fees);
+    outYear.textContent = formatCents(fees * 12);
+    // Basis points keep the percentage in integers: 1234 bp = 12.34%.
+    outPct.textContent = b && b > 0 ? `${(Math.round((fees * 10000) / b) / 100).toFixed(1)}%` : '-';
+  }
+  document.getElementById('calc')!.addEventListener('input', recalc);
+</script>
