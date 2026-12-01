@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
+import BillReader from '../components/BillReader.astro';
 
 const CALL = 'https://calendly.com/signaladvise-info/30min';
 
@@ -160,6 +161,9 @@ const serviceSchema = [
     }
   </script>
 
+  <!-- AI bill reader: the first thing to try after the hero. -->
+  <BillReader />
+
   <!-- Carriers we negotiate with (the providers, not clients). -->
   <section class="border-y border-ink/10 py-6">
     <div class="container mx-auto flex max-w-6xl flex-wrap items-center gap-x-12 gap-y-3 px-4 md:px-10">
@@ -242,7 +246,7 @@ const serviceSchema = [
             <h3 data-type class="display mt-4 text-2xl font-medium leading-snug">{c.title}</h3>
             <p class="mt-3 flex-1 text-sm leading-relaxed text-ink/65">{c.body}</p>
             <div class="mt-8 border-t border-ink/10 pt-5">
-              <p data-count class="display text-4xl font-medium">{c.stat}</p>
+              <p class="display text-4xl font-medium">{c.stat}</p>
               <p class="font-mono text-[10px] uppercase tracking-[0.2em] text-stone">{c.label}</p>
             </div>
           </a>
@@ -330,203 +334,22 @@ const serviceSchema = [
     </div>
   </section>
 
-  <div id="build-console" aria-hidden="true">
-    <div><span style="color:rgb(var(--signal))">●</span> LIVE BUILD · signaladvise.com</div>
-    <div id="bc-log"></div>
-    <div class="bar"><span id="bc-bar"></span></div>
-  </div>
-
   <script>
-    // Live build: each homepage section starts as a wireframe. A Design agent
-    // drags a selection box around each panel (with its size), the panel
-    // materialises, a Writer agent's cursor rides the caret while headings
-    // type, and a Data agent counts the numbers up. A small console logs it.
-    // Resets when a section leaves the screen, so it replays. Reduced motion:
-    // nothing is hidden and nothing animates.
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const timers = new WeakMap<HTMLElement, number[]>();
-    const later = (host: HTMLElement, fn: () => void, ms: number) => {
-      const list = timers.get(host) || [];
-      list.push(window.setTimeout(fn, ms));
-      timers.set(host, list);
-    };
-
-    const con = document.getElementById('build-console');
-    const logEl = document.getElementById('bc-log');
-    const bar = document.getElementById('bc-bar');
-    let hideTimer = 0;
-    const log = (who: string, color: string, msg: string) => {
-      if (!con || !logEl) return;
-      con.classList.add('on');
-      const line = document.createElement('div');
-      line.innerHTML = `<span style="color:${color}">${who}</span> › ${msg}`;
-      logEl.appendChild(line);
-      while (logEl.children.length > 4) logEl.firstChild?.remove();
-      window.clearTimeout(hideTimer);
-      hideTimer = window.setTimeout(() => con.classList.remove('on'), 2500);
-    };
-    let doneCount = 0, total = 0;
-    const progress = () => { if (bar && total) bar.style.width = `${Math.min(100, (doneCount / total) * 100)}%`; };
-
-    const COLORS: Record<string, string> = { Design: '#ec4899', Writer: '#22c55e', Data: '#f5c542', Research: '#3b82f6', 'Agent 01': '#ff5c26' };
-    const makeAgent = (host: HTMLElement, name: string, note: string) => {
-      const a = document.createElement('span');
-      a.className = 'agent';
-      a.innerHTML = `<svg width="13" height="13" viewBox="0 0 12 12"><path d="M0 0 L12 5 L5 6 L4 12 Z" fill="${COLORS[name]}" stroke="#000" stroke-width=".6"/></svg><b style="background:${COLORS[name]}">${name}</b><i>${note}</i>`;
-      a.style.transform = `translate(${host.clientWidth * Math.random()}px, ${host.clientHeight + 30}px)`;
-      host.appendChild(a);
-      requestAnimationFrame(() => { a.style.opacity = '1'; });
-      return a;
-    };
-    const rel = (host: HTMLElement, el: Element) => {
-      const h = host.getBoundingClientRect(), r = el.getBoundingClientRect();
-      return { x: r.left - h.left, y: r.top - h.top, w: r.width, h: r.height };
-    };
-    const moveTo = (a: HTMLElement, x: number, y: number) => { a.style.transform = `translate(${x}px, ${y}px)`; };
-    const note = (a: HTMLElement, t: string) => { const i = a.querySelector('i'); if (i) i.textContent = t; };
-
-    const type = (host: HTMLElement, el: HTMLElement, writer: HTMLElement, delay: number) => {
-      el.dataset.html ??= el.innerHTML;
-      const text = el.textContent || '';
-      el.style.minHeight = `${el.offsetHeight}px`;
-      el.textContent = '';
-      later(host, () => {
-        el.classList.add('typing');
-        writer.classList.add('fast');
-        note(writer, 'writing copy');
-        let i = 0;
-        const tick = () => {
-          i = Math.min(text.length, i + 2);
-          el.textContent = text.slice(0, i);
-          const node = el.firstChild;
-          if (node) {
-            const range = document.createRange();
-            range.setStart(node, i); range.setEnd(node, i);
-            const rects = range.getClientRects();
-            const r = rects[rects.length - 1];
-            if (r) { const h = host.getBoundingClientRect(); moveTo(writer, r.right - h.left + 4, r.top - h.top + r.height * 0.6); }
-          }
-          if (i < text.length) later(host, tick, 22);
-          else { el.innerHTML = el.dataset.html!; el.classList.remove('typing'); writer.classList.remove('fast'); }
-        };
-        tick();
-      }, delay);
-      return delay + (text.length / 2) * 22 + 200;
-    };
-
-    const count = (host: HTMLElement, el: HTMLElement, agent: HTMLElement, delay: number) => {
-      el.dataset.final ??= el.textContent || '';
-      const m = el.dataset.final!.match(/^(\D*)([\d,]+)(.*)$/);
-      if (!m) return;
-      const target = Number(m[2].replace(/,/g, ''));
-      el.textContent = `${m[1]}0${m[3]}`;
-      later(host, () => {
-        const p = rel(host, el); moveTo(agent, p.x + p.w + 8, p.y + p.h * 0.4); note(agent, 'pulling figures');
-      }, delay - 500);
-      for (let k = 1; k <= 30; k++) {
-        later(host, () => {
-          el.textContent = `${m[1]}${Math.round((target * k) / 30).toLocaleString('en-US')}${m[3]}`;
-        }, delay + k * 30);
-      }
-    };
-
-    const build = (host: HTMLElement) => {
-      const name = host.dataset.name || 'section';
-      const frames = [...host.querySelectorAll<HTMLElement>('[data-frame]')];
-      const heads = [...host.querySelectorAll<HTMLElement>('[data-type]')];
-      const nums = [...host.querySelectorAll<HTMLElement>('[data-count]')];
-      log('Agent 01', COLORS['Agent 01'], `building ${name}`);
-      const design = frames.length ? makeAgent(host, 'Design', 'framing layout') : null;
-      const writer = heads.length ? makeAgent(host, 'Writer', 'writing copy') : null;
-      const data = nums.length ? makeAgent(host, 'Data', 'pulling figures') : null;
-
-      // Section headings first, typed live with the writer's cursor on the caret.
-      // Headings inside a panel wait until that panel has materialised.
-      const loose = heads.filter((el) => !el.closest('[data-frame]'));
-      let t = 250;
-      loose.forEach((el) => { if (writer) t = type(host, el, writer, t); });
-
-      // Panels: drag a selection box, then materialise.
-      let f = loose.length ? 350 : 150;
-      frames.forEach((el, i) => {
-        later(host, () => {
-          if (!design) return;
-          const p = rel(host, el);
-          el.dataset.dims = `${Math.round(p.w)} × ${Math.round(p.h)}`;
-          moveTo(design, p.x - 4, p.y - 4);
-          note(design, `frame ${i + 1}/${frames.length}`);
-        }, f);
-        later(host, () => {
-          if (!design) return;
-          const p = rel(host, el);
-          el.classList.add('selecting');
-          moveTo(design, p.x + p.w - 6, p.y + p.h - 6);
-        }, f + 600);
-        later(host, () => {
-          el.classList.remove('wire', 'selecting');
-          el.classList.add('built');
-          doneCount++; progress();
-          log('Design', COLORS.Design, `${name}: panel ${i + 1}/${frames.length} placed`);
-        }, f + 1300);
-        f += 900;
-      });
-      // Then the writer types the headings inside each built panel.
-      const inner = heads.filter((el) => el.closest('[data-frame]'));
-      let w = Math.max(t, f + 500);
-      inner.forEach((el) => { if (writer) w = type(host, el, writer, w); });
-      t = Math.max(t, w);
-      if (writer) later(host, () => log('Writer', COLORS.Writer, `copy done (${heads.length})`), t);
-
-      nums.forEach((el, i) => { if (data) count(host, el, data, f + 200 + i * 500); });
-
-      // Agents leave once everything is placed.
-      const end = Math.max(t, f + nums.length * 500 + 900);
-      later(host, () => {
-        [design, writer, data].forEach((a) => { if (a) { a.style.opacity = '0'; } });
-        if (!frames.length) { doneCount++; progress(); }
-        log('Agent 01', COLORS['Agent 01'], `${name} shipped ✓`);
-      }, end);
-      later(host, () => { [design, writer, data].forEach((a) => a?.remove()); }, end + 500);
-    };
-
-    const reset = (host: HTMLElement) => {
-      (timers.get(host) || []).forEach(clearTimeout);
-      timers.delete(host);
-      host.querySelectorAll('.agent').forEach((a) => a.remove());
-      host.querySelectorAll<HTMLElement>('[data-type]').forEach((el) => {
-        if (el.dataset.html) el.innerHTML = el.dataset.html;
-        el.classList.remove('typing');
-      });
-      host.querySelectorAll<HTMLElement>('[data-count]').forEach((el) => { if (el.dataset.final) el.textContent = el.dataset.final; });
-      host.querySelectorAll<HTMLElement>('[data-frame]').forEach((el) => {
-        if (el.classList.contains('built')) { doneCount = Math.max(0, doneCount - 1); }
-        el.classList.remove('built', 'selecting');
-        el.classList.add('wire');
-      });
-      progress();
-    };
-
-    if (!calm) {
-      const hosts = new Set<HTMLElement>();
-      document.querySelectorAll<HTMLElement>('[data-type],[data-frame],[data-count]').forEach((el) => {
-        if (el.hasAttribute('data-frame')) { el.classList.add('wire'); total++; }
-        const host = el.closest('section') as HTMLElement | null;
-        if (host) hosts.add(host);
-      });
-      hosts.forEach((h) => { if (!h.querySelector('[data-frame]')) total++; });
+    // Sections ease in as they scroll into view. Content is never hidden
+    // without JavaScript: only elements below the fold when this runs get
+    // the pre-reveal class, and it is removed on first sight (never re-hidden).
+    // Reduced motion: nothing is hidden and nothing animates.
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+      const els = [...document.querySelectorAll<HTMLElement>('[data-frame],[data-type]')]
+        .filter((el) => el.getBoundingClientRect().top > innerHeight);
       const io = new IntersectionObserver((entries) => {
         for (const e of entries) {
-          const host = e.target as HTMLElement;
-          if (e.isIntersecting && e.intersectionRatio >= 0.2 && !host.dataset.built) {
-            host.dataset.built = '1';
-            build(host);
-          } else if (!e.isIntersecting && host.dataset.built) {
-            delete host.dataset.built;
-            reset(host);
-          }
+          if (!e.isIntersecting) continue;
+          e.target.classList.remove('pre-reveal');
+          io.unobserve(e.target);
         }
-      }, { threshold: [0, 0.2] });
-      hosts.forEach((h) => io.observe(h));
+      }, { rootMargin: '0px 0px -10% 0px' });
+      els.forEach((el) => { el.classList.add('pre-reveal'); io.observe(el); });
     }
   </script>
 
