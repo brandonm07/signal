@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
+import BillReader from '../components/BillReader.astro';
 
 const CALL = 'https://calendly.com/signaladvise-info/30min';
 
@@ -159,6 +160,9 @@ const serviceSchema = [
       setInterval(() => { k = (k + 1) % msgs.length; line.textContent = msgs[k]; }, 2600);
     }
   </script>
+
+  <!-- AI bill reader: the first thing to try after the hero. -->
+  <BillReader />
 
   <!-- Carriers we negotiate with (the providers, not clients). -->
   <section class="border-y border-ink/10 py-6">

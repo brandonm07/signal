@@ -30,6 +30,7 @@ import { handleAdminUi, serveAuditDownload } from "./admin-ui";
 import { handlePortal } from "./portal";
 import { runCallBrief } from "./callbrief";
 import { handleReminderConfirm, handleReminderSignup, handleReminderStop } from "./reminders";
+import { handleBillReader } from "./billreader";
 
 export default {
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
@@ -85,6 +86,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
   if (url.pathname === "/webhook/resend" && req.method === "POST") {
     return handleResendWebhook(req, env);
+  }
+  // --- AI bill reader (homepage + tools; nothing stored) ---
+  if (url.pathname === "/bill-reader" && req.method === "POST") {
+    return withSiteOrigin(await handleBillReader(req, env), req);
   }
   // --- Renewal reminders (Spend Inventory tool; double opt-in) ---
   if (url.pathname === "/reminders" && req.method === "POST") {

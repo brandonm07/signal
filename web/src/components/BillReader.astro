@@ -1,0 +1,83 @@
+---
+// AI bill reader. A visitor drops a bill; the worker's /bill-reader asks
+// Claude to read it and returns every line, classified. Nothing is stored
+// unless the visitor then presses "send it to Signal" below the result.
+// Behavior lives in scripts/billreader.ts.
+import { TURNSTILE_SITE_KEY } from '../config';
+import SendToSignal from './SendToSignal.astro';
+
+interface Props {
+  headingTag?: 'h1' | 'h2';
+}
+const { headingTag = 'h2' } = Astro.props;
+const Heading = headingTag;
+---
+
+<section id="bill-reader" class="relative py-20" aria-labelledby="br-heading">
+  <div class="container mx-auto max-w-4xl px-4 md:px-10">
+    <p class="mb-4 font-mono text-[11px] uppercase tracking-[0.15em] text-stone"><span class="text-signal">●</span> AI bill reader · free</p>
+    <Heading id="br-heading" class="display text-4xl font-medium leading-[1.05] tracking-tight md:text-5xl">
+      Drop your bill.<br /><span class="text-signal">See what's negotiable.</span>
+    </Heading>
+    <p class="mt-6 max-w-2xl text-lg leading-relaxed text-ink/70">
+      Our AI reads a phone, internet, or cell bill in under a minute and marks every line: the
+      government taxes you have to pay, and the carrier fees you can push back on.
+    </p>
+
+    <form id="br-form" class="mt-10" novalidate>
+      <label id="br-drop" for="br-file"
+        class="glass flex cursor-pointer flex-col items-center justify-center gap-2 border-2 border-dashed border-ink/20 px-6 py-12 text-center transition-colors hover:border-signal/60">
+        <span class="display text-xl">Drop a bill here, or click to choose</span>
+        <span class="text-sm text-stone">PDF, JPG, or PNG · up to 10MB · one statement</span>
+        <span id="br-name" class="mt-2 font-mono text-xs text-ink/80"></span>
+        <input id="br-file" name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" class="sr-only" />
+      </label>
+      {TURNSTILE_SITE_KEY && (
+        <>
+          <div class="cf-turnstile mt-4" data-sitekey={TURNSTILE_SITE_KEY}></div>
+          <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+        </>
+      )}
+      <div class="mt-5 flex flex-wrap items-center gap-4">
+        <button id="br-go" type="submit" disabled
+          class="rounded-md bg-signal px-7 py-3.5 text-sm font-semibold text-paper transition-colors hover:bg-signal/90 disabled:cursor-not-allowed disabled:opacity-40">
+          Read my bill
+        </button>
+        <p class="text-xs text-stone max-w-md">
+          The file is read by our AI provider and not stored by us unless you choose to send it
+          for a full review. <a href="/privacy" class="underline hover:text-ink">Privacy</a>
+        </p>
+      </div>
+      <p id="br-status" role="status" aria-live="polite" class="mt-5 hidden text-sm"></p>
+      <div id="br-progress" class="mt-4 hidden h-1 overflow-hidden rounded bg-ink/10"><span class="block h-full w-1/3 animate-[br-slide_1.4s_ease-in-out_infinite] bg-signal"></span></div>
+    </form>
+
+    <div id="br-result" class="mt-12 hidden" aria-live="polite">
+      <p class="font-mono text-[11px] uppercase tracking-[0.15em] text-stone" id="br-who"></p>
+      <div class="mt-5 grid gap-3 sm:grid-cols-3">
+        <div class="glass p-5"><p class="text-xs uppercase tracking-wider text-stone">Negotiable fees / month</p><p id="br-neg" class="display mt-1 text-3xl text-signal"></p><p id="br-neg-yr" class="text-xs text-stone"></p></div>
+        <div class="glass p-5"><p class="text-xs uppercase tracking-wider text-stone">All carrier fees / month</p><p id="br-fees" class="display mt-1 text-3xl"></p></div>
+        <div class="glass p-5"><p class="text-xs uppercase tracking-wider text-stone">Government taxes / month</p><p id="br-tax" class="display mt-1 text-3xl"></p></div>
+      </div>
+      <p id="br-summary" class="mt-6 text-[15px] leading-relaxed text-ink/80"></p>
+      <ul id="br-items" class="mt-6 divide-y divide-ink/10 border-y border-ink/10"></ul>
+      <p id="br-note" class="mt-4 text-xs text-stone">
+        Automated first pass. A person reads every bill we review, and the rate we would target
+        comes from that review, not from this.
+      </p>
+      <SendToSignal
+        heading="Want the full review on this bill?"
+        body="Send it to us as-is. Within one business day you get it back marked up by a person: every fee, which ones we would get removed, and the rate we would target. Free, no obligation."
+      />
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  @keyframes br-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+  #br-drop.dragover { border-color: rgb(var(--signal)); }
+</style>
+
+<script>
+  import '../scripts/billreader';
+</script>

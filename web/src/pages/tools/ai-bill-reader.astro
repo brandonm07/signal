@@ -1,0 +1,18 @@
+---
+import Base from '../../layouts/Base.astro';
+import Nav from '../../components/Nav.astro';
+import Footer from '../../components/Footer.astro';
+import BillReader from '../../components/BillReader.astro';
+---
+
+<Base
+  title="AI Bill Reader: See What's Negotiable | Signal Advisory"
+  description="Drop a business phone, internet, or cell bill. Our AI marks every line as a government tax or a carrier fee you can push back on, in under a minute. Free."
+>
+  <Nav />
+  <div class="container mx-auto max-w-4xl px-4 pt-12 md:px-10">
+    <p class="text-xs uppercase tracking-[0.2em] text-stone"><a href="/tools" class="hover:text-signal">← Tools</a></p>
+  </div>
+  <BillReader headingTag="h1" />
+  <Footer />
+</Base>
