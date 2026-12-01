@@ -5,6 +5,7 @@ import Footer from '../../components/Footer.astro';
 import SendToSignal from '../../components/SendToSignal.astro';
 
 // kind: 'tax' = government pass-through, not negotiable.
+//       'check' = not a fee at all (a purchase or an optional add-on); check it is still wanted.
 //       'carrier' = the carrier's own charge, negotiable.
 //       'partial' = real underlying cost, but the carrier's allocation is negotiable.
 // Ranges for carrier fees come from our own invoice reviews (see the blog post
@@ -51,6 +52,60 @@ const fees = [
     ask: '"What is this for?" In our reviews it is the line most often removed outright.',
   },
   {
+    name: 'Administrative and Telecom Recovery Charge',
+    aka: 'Administrative Charge, Admin Fee, Regulatory Charge (on wireless bills)',
+    kind: 'carrier',
+    on: 'Wireless bills, per line',
+    what: 'The wireless carrier\'s own per-line fee, separate from the price of the plan. Like the recovery fees above, it is not a tax, even though the name suggests one.',
+    size: 'A fixed amount per line, so it adds up fast across many phones.',
+    ask: '"Can this be waived or credited on our business account?" Worth asking, especially with several lines.',
+  },
+  {
+    name: 'Activation or upgrade fee',
+    aka: 'Activation Charge, Upgrade Fee, Device Connection Charge',
+    kind: 'carrier',
+    on: 'Wireless bills, one time',
+    what: 'A one-time charge for adding a line or upgrading a phone.',
+    size: 'One time per line or device.',
+    ask: '"Please waive the activation fees for these lines." Business account reps are often able to.',
+  },
+  {
+    name: 'Device payment',
+    aka: 'Device Installment, Equipment Installment Plan, Device Balance',
+    kind: 'check',
+    on: 'Wireless bills, monthly',
+    what: 'Monthly payments on a phone or tablet. Not a fee: it is a purchase. The mistakes happen when it keeps billing for a phone that was returned, lost, or already paid off.',
+    size: 'Whatever the device cost, spread over the term.',
+    ask: 'Match every device payment to a phone someone still uses, and check the number of payments left.',
+  },
+  {
+    name: 'Device protection',
+    aka: 'Insurance, Protection Plan, Device Care',
+    kind: 'check',
+    on: 'Wireless bills, per line',
+    what: 'Optional insurance on each phone. Often added at signup and never reviewed.',
+    size: 'Per line, every month.',
+    ask: 'Decide line by line. Cancel it on older phones and on phones the business would not replace through insurance anyway.',
+  },
+  {
+    name: 'Inside wire maintenance',
+    aka: 'Inside Wire Plan, Wire Maintenance, Linebacker',
+    kind: 'check',
+    on: 'Traditional phone lines',
+    what: 'An optional repair plan for the phone wiring inside your building. Many businesses pay it on every line for years without ever using it.',
+    size: 'Per line, every month.',
+    ask: 'Ask whether you can cancel it. If the building is wired for VoIP, it often protects nothing you use.',
+  },
+  {
+    name: 'Directory listing',
+    aka: 'Additional Listing, Listing Fee, Non-Published Number',
+    kind: 'check',
+    on: 'Traditional phone lines',
+    what: 'Charges for phone book listings, extra listings, or keeping a number unlisted. Rarely needed today.',
+    size: 'Small, per listing, every month.',
+    ask: 'Confirm you want each listing. If not, ask to remove it.',
+  },
+  {
     name: 'Federal Universal Service Fund (USF)',
     aka: 'Federal USF, Universal Service Charge',
     kind: 'tax',
@@ -68,7 +123,7 @@ const fees = [
   },
   {
     name: '911 / E911 fee',
-    aka: 'Emergency 911 Surcharge',
+    aka: 'Emergency 911 Surcharge, E911 Fee (also per line on wireless bills)',
     kind: 'tax',
     what: 'Funds local emergency call centers. Usually charged per phone line or per number.',
     size: 'Set by state or local government, usually per line.',
@@ -92,17 +147,18 @@ const fees = [
   },
 ];
 
-const label = { tax: 'Government tax', carrier: 'Carrier fee: negotiable', partial: 'Partly negotiable' } as const;
+const label = { tax: 'Government tax', carrier: 'Carrier fee: negotiable', partial: 'Partly negotiable', check: 'Not a fee: check it' } as const;
 const badge = {
   tax: 'border-ink/20 text-stone',
   carrier: 'border-signal/50 text-signal',
   partial: 'border-moss/50 text-moss',
+  check: 'border-ink/40 text-ink',
 } as const;
 ---
 
 <Base
   title="Invoice Fee Decoder | Signal Advisory"
-  description="Plain-English meanings for the fees on a business phone and internet bill. See which are government taxes and which are carrier charges you can negotiate, then total yours."
+  description="Plain-English meanings for the fees on business internet, phone, and wireless bills. See which are government taxes and which are carrier charges you can negotiate, then total yours."
 >
   <Nav />
 
@@ -114,7 +170,7 @@ const badge = {
     </h1>
     <p class="mt-8 max-w-2xl text-lg leading-relaxed text-ink/80">
       Your carrier bill mixes real government taxes with fees the carrier invented. They look
-      alike on purpose. Find a line from your bill below to see which kind it is and what to say
+      alike on purpose. Find a line from your internet, phone, or wireless bill below to see which kind it is and what to say
       about it. Then total up the negotiable ones.
     </p>
     <div class="mt-8 flex flex-wrap gap-4 print:hidden">
@@ -130,12 +186,13 @@ const badge = {
   <section class="container mx-auto max-w-3xl px-6 md:px-10">
     <div class="border-t border-ink/10 pt-8 print:hidden">
       <label for="fee-search" class="block text-sm font-medium mb-2">Type a line item from your bill</label>
-      <input id="fee-search" type="search" autocomplete="off" placeholder="e.g. regulatory, property tax, USF"
+      <input id="fee-search" type="search" autocomplete="off" placeholder="e.g. regulatory, property tax, wireless, USF"
         class="w-full border border-ink/20 bg-transparent px-4 py-3 focus:border-signal outline-none" />
       <div class="mt-4 flex flex-wrap gap-2 text-xs" role="group" aria-label="Filter by type">
         <button type="button" data-kind="all" aria-pressed="true" class="kind-btn rounded-sm border border-ink/20 px-3 py-1.5">All</button>
         <button type="button" data-kind="carrier" aria-pressed="false" class="kind-btn rounded-sm border border-ink/20 px-3 py-1.5">Negotiable</button>
         <button type="button" data-kind="partial" aria-pressed="false" class="kind-btn rounded-sm border border-ink/20 px-3 py-1.5">Partly negotiable</button>
+        <button type="button" data-kind="check" aria-pressed="false" class="kind-btn rounded-sm border border-ink/20 px-3 py-1.5">Not a fee</button>
         <button type="button" data-kind="tax" aria-pressed="false" class="kind-btn rounded-sm border border-ink/20 px-3 py-1.5">Government taxes</button>
       </div>
       <p id="fee-empty" class="mt-6 hidden text-ink/70">
@@ -145,7 +202,7 @@ const badge = {
 
     <ul id="fee-list" class="mt-6 divide-y divide-ink/10 border-b border-ink/10">
       {fees.map((f) => (
-        <li class="fee py-7" data-kind={f.kind} data-text={`${f.name} ${f.aka}`.toLowerCase()}>
+        <li class="fee py-7" data-kind={f.kind} data-text={`${f.name} ${f.aka} ${'on' in f ? f.on : ''}`.toLowerCase()}>
           <div class="flex flex-wrap items-start justify-between gap-3">
             <h2 class="display text-xl font-medium">{f.name}</h2>
             <span class={`flex-none rounded-sm border px-2 py-1 text-[10px] uppercase tracking-wider ${badge[f.kind as keyof typeof badge]}`}>
@@ -153,6 +210,7 @@ const badge = {
             </span>
           </div>
           <p class="mt-1 text-sm text-stone">Also called: {f.aka}</p>
+          {'on' in f && f.on && <p class="mt-1 text-sm text-stone">Shows up on: {f.on}</p>}
           <p class="mt-4 leading-relaxed text-ink/80 text-[15px]">{f.what}</p>
           <dl class="mt-4 grid gap-2 text-[15px] sm:grid-cols-[8rem_1fr]">
             <dt class="text-stone">Size</dt><dd class="text-ink/80">{f.size}</dd>
