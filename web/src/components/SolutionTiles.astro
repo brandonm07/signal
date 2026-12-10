@@ -1,0 +1,14 @@
+---
+import { SOLUTIONS } from '../data/catalog';
+---
+
+<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+  {SOLUTIONS.map((s, n) => (
+    <a data-frame href={`/solutions/${s.slug}`} class="glass group flex flex-col p-7 transition-colors hover:border-signal/50">
+      <p class="font-mono text-xs text-stone">{String(n + 1).padStart(2, '0')}</p>
+      <h3 class="display mt-4 text-xl font-medium leading-snug">{s.name}</h3>
+      <p class="mt-2 flex-1 text-sm leading-relaxed text-ink/65">{s.short}</p>
+      <p class="mt-6 text-sm font-medium text-signal">See how we help →</p>
+    </a>
+  ))}
+</div>

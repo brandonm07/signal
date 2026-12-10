@@ -1,0 +1,17 @@
+---
+import { CALL } from '../data/catalog';
+
+interface Props { heading?: string; body?: string }
+const { heading = 'Want to talk it through?', body = 'Thirty minutes is enough to tell whether we can help. If we can\'t, we\'ll tell you.' } = Astro.props;
+---
+
+<section class="border-t border-ink/10 bg-signal/[0.04] py-20 text-ink">
+  <div class="container mx-auto max-w-3xl px-6 text-center md:px-10">
+    <h2 class="display mb-5 text-3xl font-normal leading-tight md:text-5xl">{heading}</h2>
+    <p class="mb-9 text-lg leading-relaxed text-ink/60">{body}</p>
+    <div class="flex flex-wrap justify-center gap-4">
+      <a href={CALL} target="_blank" rel="noopener" class="inline-block rounded-sm bg-signal px-8 py-4 text-sm font-semibold text-paper transition-colors hover:bg-ink">Book a 30-minute call</a>
+      <a href="/audit" class="inline-block rounded-sm border border-ink/30 px-8 py-4 text-sm font-medium transition-colors hover:border-ink">Free bill review</a>
+    </div>
+  </div>
+</section>

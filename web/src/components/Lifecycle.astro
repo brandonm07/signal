@@ -1,0 +1,21 @@
+---
+import { LIFECYCLE } from '../data/catalog';
+
+interface Props { steps?: readonly string[]; heading?: string }
+// Optional per-page detail for each stage; defaults to the general description.
+const { steps, heading = 'Assess. Negotiate. Manage.' } = Astro.props;
+---
+
+<div>
+  <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">How we work</p>
+  <h2 class="display mb-10 max-w-3xl text-3xl font-normal leading-tight md:text-4xl">{heading}</h2>
+  <ol class="grid gap-4 md:grid-cols-3">
+    {LIFECYCLE.map((s, i) => (
+      <li class="glass relative p-6">
+        <p class="font-mono text-xs text-signal">{s.n}</p>
+        <p class="display mt-2 text-xl font-medium">{s.t}</p>
+        <p class="mt-2 text-sm leading-relaxed text-ink/70">{steps?.[i] ?? s.b}</p>
+      </li>
+    ))}
+  </ol>
+</div>

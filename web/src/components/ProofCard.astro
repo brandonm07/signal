@@ -1,0 +1,15 @@
+---
+import { PROOF } from '../data/catalog';
+
+interface Props { id: keyof typeof PROOF }
+const c = PROOF[Astro.props.id];
+---
+
+<a href={c.href} class="glass group flex flex-col p-8 transition-colors hover:border-signal/50">
+  <p class="font-mono text-[10px] uppercase tracking-[0.2em] text-signal">{c.tag}</p>
+  <p class="mt-4 flex-1 text-sm leading-relaxed text-ink/70">{c.body}</p>
+  <div class="mt-6 border-t border-ink/10 pt-5">
+    <p class="display text-4xl font-medium">{c.stat}</p>
+    <p class="font-mono text-[10px] uppercase tracking-[0.2em] text-stone">{c.label}</p>
+  </div>
+</a>
