@@ -121,6 +121,7 @@ const serviceSchema = [
 
   <script>
     import '../scripts/wave';
+    import '../scripts/agents';
 
     // Cycle the example status line in the flow diagram.
     const line = document.getElementById('agent-line');
@@ -136,98 +137,6 @@ const serviceSchema = [
       setInterval(() => { k = (k + 1) % msgs.length; line.textContent = msgs[k]; }, 2600);
     }
 
-    // Hero agents: three cursors work over the hero once per visit. The text is
-    // already on the page; they only underline, select and highlight it.
-    const runAgents = () => {
-      const host = document.querySelector<HTMLElement>('section[data-name="hero"]');
-      const h1 = host?.querySelector<HTMLElement>('h1');
-      const frame = host?.querySelector<HTMLElement>('[data-frame]');
-      if (!host || !h1 || !frame) return;
-      const hr = () => host.getBoundingClientRect();
-      const rel = (r: DOMRect) => ({ x: r.left - hr().left, y: r.top - hr().top, w: r.width, h: r.height });
-      const at = (ms: number, fn: () => void) => setTimeout(fn, ms);
-      const made: HTMLElement[] = [];
-      const agent = (name: string, color: string, note: string) => {
-        const a = document.createElement('span');
-        a.className = 'agent';
-        a.setAttribute('aria-hidden', 'true');
-        a.innerHTML = `<svg width="13" height="13" viewBox="0 0 12 12"><path d="M0 0 L12 5 L5 6 L4 12 Z" fill="${color}" stroke="#000" stroke-width=".6"/></svg><b style="background:${color}">${name}</b><i>${note}</i>`;
-        host.appendChild(a); made.push(a);
-        return a;
-      };
-      const move = (a: HTMLElement, x: number, y: number) => { a.style.transform = `translate(${x}px, ${y}px)`; };
-      const say = (a: HTMLElement, t: string) => { const i = a.querySelector('i'); if (i) i.textContent = t; };
-      const W = hr().width;
-
-      // Writer: underline each line of the headline, left to right.
-      const writer = agent('Writer', '#22c55e', 'reading the headline');
-      const range = document.createRange(); range.selectNodeContents(h1);
-      const lines = [...range.getClientRects()].reduce<DOMRect[]>((acc, r) => {
-        const last = acc[acc.length - 1];
-        if (last && Math.abs(last.top - r.top) < 4) { acc[acc.length - 1] = new DOMRect(last.left, last.top, r.right - last.left, last.height); }
-        else if (r.width > 4) acc.push(r);
-        return acc;
-      }, []);
-      const first = lines[0] ? rel(lines[0]) : rel(h1.getBoundingClientRect());
-      move(writer, -40, first.y);
-      at(200, () => { writer.classList.add('on'); move(writer, first.x - 6, first.y + first.h * 0.7); });
-      let t = 1100;
-      lines.forEach((r) => {
-        const p = rel(r);
-        at(t, () => {
-          const ink = document.createElement('span');
-          ink.className = 'agent-ink'; ink.setAttribute('aria-hidden', 'true');
-          Object.assign(ink.style, { left: `${p.x}px`, top: `${p.y + p.h - 4}px`, width: `${p.w}px` });
-          host.appendChild(ink); made.push(ink);
-          move(writer, p.x - 6, p.y + p.h * 0.7);
-          requestAnimationFrame(() => { writer.classList.add('glide'); ink.style.transform = 'scaleX(1)'; move(writer, p.x + p.w, p.y + p.h * 0.7); });
-          at(900, () => writer.classList.remove('glide'));
-        });
-        t += 1000;
-      });
-      at(t, () => say(writer, 'clear and true'));
-
-      // Design: drag a selection box around the diagram.
-      const design = agent('Design', '#ec4899', 'framing the layout');
-      const f = rel(frame.getBoundingClientRect());
-      move(design, W + 20, f.y - 40);
-      const box = document.createElement('span');
-      box.className = 'agent-box'; box.setAttribute('aria-hidden', 'true');
-      Object.assign(box.style, { left: `${f.x - 6}px`, top: `${f.y - 6}px`, width: `${f.w + 12}px`, height: `${f.h + 12}px` });
-      box.innerHTML = `<span>${Math.round(f.w)} × ${Math.round(f.h)}</span>`;
-      host.appendChild(box); made.push(box);
-      at(700, () => { design.classList.add('on'); move(design, f.x - 8, f.y - 8); });
-      at(1700, () => { box.style.clipPath = 'inset(-24px -24px -24px -24px)'; move(design, f.x + f.w, f.y + f.h); });
-
-      // Data: visit each node in the diagram.
-      const data = agent('Data', '#f5c542', 'checking the numbers');
-      const nodes = [...frame.querySelectorAll<HTMLElement>('.node')].filter((n) => n.offsetParent);
-      move(data, W + 20, f.y + f.h / 2);
-      at(2600, () => data.classList.add('on'));
-      nodes.forEach((n, i) => at(2700 + i * 550, () => {
-        const p = rel(n.getBoundingClientRect());
-        move(data, p.x + p.w - 10, p.y + p.h * 0.6);
-        n.classList.add('agent-hit');
-        at(900, () => n.classList.remove('agent-hit'));
-      }));
-
-      // Everyone leaves, and every trace is removed.
-      const end = Math.max(t + 800, 2700 + nodes.length * 550 + 800);
-      at(end, () => {
-        say(design, 'shipped');
-        [writer, design, data].forEach((a, i) => { move(a, W + 40, 20 + i * 30); a.classList.remove('on'); });
-        made.filter((m) => !m.classList.contains('agent')).forEach((m) => { m.style.opacity = '0'; });
-      });
-      at(end + 1200, () => made.forEach((m) => m.remove()));
-    };
-
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let seen = false;
-    try { seen = sessionStorage.getItem('agents') === '1'; sessionStorage.setItem('agents', '1'); } catch { /* storage blocked: still run once */ }
-    if (!calm && !seen && innerWidth >= 768) {
-      // Wait for fonts so line positions are final.
-      (document.fonts?.ready ?? Promise.resolve()).then(() => setTimeout(runAgents, 400));
-    }
   </script>
 
   <!-- [01] What do you need? Solutions organized by the buyer's problem. -->
