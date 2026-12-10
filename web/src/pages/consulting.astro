@@ -1,0 +1,212 @@
+---
+import Base from '../layouts/Base.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+
+const CALL = 'https://calendly.com/signaladvise-info/30min';
+
+// Fixed-scope packages. Prices match the published rates on /services;
+// projects without a published rate are quoted as a fixed fee before work starts.
+const packages = [
+  {
+    id: 'spend-assessment',
+    name: 'Technology Spend Assessment',
+    time: 'About 4 weeks',
+    who: 'For the CFO or COO who wants one clear picture of what the company pays for technology, and what it should pay.',
+    gets: [
+      'Every provider, contract, monthly cost and renewal date in one inventory',
+      'Every active contract read for rates, escalators, auto-renewals and exit rights',
+      'Billing errors and unused services found, with credits to claim',
+      'A ranked savings plan with dollar figures and dates',
+      'A short report and a readout for your leadership team',
+    ],
+    price: 'Fixed fee, quoted before we start',
+    featured: true,
+  },
+  {
+    id: 'renewal-bid',
+    name: 'Carrier Renewal and Bid Management',
+    time: 'Start 6 to 9 months before renewal',
+    who: 'For a company with a major internet, phone, network or wireless contract coming up.',
+    gets: [
+      'Requirements written from how you actually use the service',
+      'Competitive bids from the providers that serve your locations',
+      'Side by side comparison on price, term, credits and exit rights',
+      'Negotiation with the provider you pick, including your current one',
+      'A marked-up contract to review before you sign',
+    ],
+    price: 'From $2,500, or a success fee on savings',
+  },
+  {
+    id: 'modernization',
+    name: 'Network and Phone Modernization',
+    time: 'Scoped to the project',
+    who: 'For a move to SD-WAN, cloud phones or a new office, where a wrong choice is locked in for years.',
+    gets: [
+      'Current setup mapped, site by site',
+      'Options priced, including keeping what works today',
+      'A design that keeps backup connections where outages cost money',
+      'Provider selection and contract terms',
+      'Oversight while the provider installs and cuts over',
+    ],
+    price: 'Fixed fee, quoted before we start',
+  },
+  {
+    id: 'advisor',
+    name: 'Ongoing Technology Spend Advisor',
+    time: 'Monthly',
+    who: 'For a company that wants someone watching every bill and renewal, without hiring for it.',
+    gets: [
+      'Every invoice checked against its contract each month',
+      'Disputes filed and tracked until the credit lands',
+      'A renewal calendar, worked well ahead of each date',
+      'A second opinion before you sign anything material',
+      'A quarterly review of money recovered and what is next',
+    ],
+    price: 'From $3,000 a month',
+  },
+];
+
+const steps = [
+  { n: '01', t: '30-minute call', b: 'You tell us what is going on. We tell you honestly whether a project makes sense.' },
+  { n: '02', t: 'Written scope', b: 'A one-page scope with the work, the timeline and a fixed fee. No surprises later.' },
+  { n: '03', t: 'The work', b: 'We collect bills and contracts, talk to providers and keep you updated weekly.' },
+  { n: '04', t: 'Readout', b: 'A plain report and a meeting where you decide what to do. The work is yours to keep.' },
+];
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Service',
+  name: 'Technology spend consulting',
+  provider: { '@type': 'ProfessionalService', name: 'Signal Advisory LLC', url: 'https://signaladvise.com' },
+  areaServed: [{ '@type': 'City', name: 'Kansas City' }, { '@type': 'Country', name: 'United States' }],
+  hasOfferCatalog: {
+    '@type': 'OfferCatalog',
+    name: 'Consulting packages',
+    itemListElement: packages.map((p) => ({
+      '@type': 'Offer',
+      itemOffered: { '@type': 'Service', name: p.name, description: p.who },
+    })),
+  },
+};
+---
+
+<Base
+  title="Consulting | Signal Advisory"
+  description="Fixed-scope consulting on business technology spend: a spend assessment, carrier renewal and bid management, network and phone modernization, and an ongoing advisor. Independent of every carrier. Kansas City."
+  jsonLd={jsonLd}
+>
+  <Nav />
+
+  <section class="container mx-auto max-w-5xl px-6 pb-16 pt-20 md:px-10 md:pt-28">
+    <p class="mb-5 text-xs uppercase tracking-[0.2em] text-stone">Consulting</p>
+    <h1 class="display text-4xl font-light leading-[1.05] md:text-6xl">
+      Clear projects.<br />
+      <em class="text-signal not-italic font-medium">A fixed fee. A real result.</em>
+    </h1>
+    <p class="mt-10 max-w-2xl text-lg leading-relaxed text-ink/80">
+      Four ways to work with us, each with a defined scope, a timeline and a price you know
+      before we start. We are independent of every carrier, so the advice is built around
+      your business, not a commission.
+    </p>
+    <div class="mt-10 flex flex-wrap gap-4">
+      <a href={CALL} target="_blank" rel="noopener" class="inline-block rounded-sm bg-signal px-7 py-4 text-sm font-semibold text-paper hover:bg-ink transition-colors">Book a 30-minute call</a>
+      <a href="#packages" class="inline-block rounded-sm border border-ink/30 px-7 py-4 text-sm font-medium hover:border-ink transition-colors">See the packages</a>
+    </div>
+  </section>
+
+  <section class="border-t border-ink/10 py-14">
+    <div class="container mx-auto grid max-w-5xl gap-10 px-6 md:grid-cols-3 md:px-10">
+      <div>
+        <p class="font-mono text-xs text-signal mb-2">INDEPENDENT</p>
+        <p class="text-ink/75 leading-relaxed">We don't resell for any one carrier. We work for you, and we recommend staying put when that is the better deal.</p>
+      </div>
+      <div>
+        <p class="font-mono text-xs text-signal mb-2">LOCAL</p>
+        <p class="text-ink/75 leading-relaxed">Based in Kansas City. You work with the person doing the work, not a rotating account team.</p>
+      </div>
+      <div>
+        <p class="font-mono text-xs text-signal mb-2">YOURS TO KEEP</p>
+        <p class="text-ink/75 leading-relaxed">The inventory, the contract notes and the plan belong to you, whether or not we keep working together.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="packages" class="scroll-mt-24 border-t border-ink/10 bg-ink/[0.03] py-20">
+    <div class="container mx-auto max-w-5xl px-6 md:px-10">
+      <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">Packages</p>
+      <h2 class="display mb-12 max-w-3xl text-3xl font-normal leading-tight md:text-5xl">Pick the one that fits where you are.</h2>
+      <div class="grid gap-6 md:grid-cols-2">
+        {packages.map((p) => (
+          <article id={p.id} class={`relative scroll-mt-24 flex flex-col bg-paper p-8 ${p.featured ? 'border-2 border-signal' : 'border border-ink/15'}`}>
+            {p.featured && <p class="absolute -top-3 left-8 bg-signal px-3 py-1 text-xs uppercase tracking-wider text-paper">Best place to start</p>}
+            <p class="font-mono text-xs text-stone mb-3">{p.time.toUpperCase()}</p>
+            <h3 class="display text-2xl font-medium text-ink">{p.name}</h3>
+            <p class="mt-3 text-sm leading-relaxed text-ink/70">{p.who}</p>
+            <ul class="mt-6 space-y-2 text-sm text-ink/80">
+              {p.gets.map((g) => <li>· {g}</li>)}
+            </ul>
+            <div class="mt-auto border-t border-ink/10 pt-5 mt-8 flex flex-wrap items-center justify-between gap-3">
+              <p class="text-sm font-semibold text-ink">{p.price}</p>
+              <a href={CALL} target="_blank" rel="noopener" class="text-sm font-medium text-signal hover:underline">Talk about this →</a>
+            </div>
+          </article>
+        ))}
+      </div>
+      <p class="mt-8 max-w-3xl text-sm leading-relaxed text-stone">
+        Published rates and the success fee are explained on <a href="/services#pricing" class="underline underline-offset-4 hover:text-ink">Services</a>.
+        We will not recommend a paid project unless we believe the savings or risk reduction justify the fee.
+      </p>
+    </div>
+  </section>
+
+  <section class="border-t border-ink/10 py-20">
+    <div class="container mx-auto max-w-5xl px-6 md:px-10">
+      <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">How a project runs</p>
+      <h2 class="display mb-12 max-w-3xl text-3xl font-normal leading-tight md:text-5xl">Four steps, no guesswork.</h2>
+      <ol class="grid gap-8 md:grid-cols-4">
+        {steps.map((s) => (
+          <li>
+            <p class="font-mono text-xs text-signal mb-2">{s.n}</p>
+            <h3 class="display text-lg font-medium text-ink mb-2">{s.t}</h3>
+            <p class="text-sm leading-relaxed text-ink/70">{s.b}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+
+  <section class="border-t border-ink/10 bg-ink/[0.03] py-20">
+    <div class="container mx-auto grid max-w-5xl gap-10 px-6 md:grid-cols-5 md:px-10">
+      <div class="md:col-span-3">
+        <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">Proof</p>
+        <h2 class="display mb-6 text-3xl font-normal leading-tight md:text-4xl">What the work has produced.</h2>
+        <p class="leading-relaxed text-ink/75">
+          A ten-location manufacturer saved $94,000 in the first year while keeping full backup
+          connections. A multi-site retailer went from six providers to one. A single-location
+          business cut its monthly bill 23% on the same carrier. St. James, named with permission,
+          runs its own website through a portal we built.
+        </p>
+        <p class="mt-6"><a href="/results" class="text-sm font-medium text-signal hover:underline">Read the results →</a></p>
+      </div>
+      <div class="md:col-span-2 md:border-l md:border-ink/10 md:pl-10">
+        <p class="mb-3 text-xs uppercase tracking-[0.2em] text-stone">Not ready for a call?</p>
+        <ul class="space-y-3 text-sm">
+          <li><a href="/tools/ai-bill-reader" class="text-ink underline underline-offset-4 hover:text-signal">Have AI read one of your bills</a></li>
+          <li><a href="/tools/technology-spend-inventory" class="text-ink underline underline-offset-4 hover:text-signal">Build your own spend inventory</a></li>
+          <li><a href="/audit" class="text-ink underline underline-offset-4 hover:text-signal">Send a bill for a free review</a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="border-t border-ink/10 bg-signal/[0.04] py-24 text-ink">
+    <div class="container mx-auto max-w-3xl px-6 text-center md:px-10">
+      <h2 class="display mb-6 text-4xl font-normal leading-tight md:text-5xl">Have a renewal, a move or a messy bill?</h2>
+      <p class="mb-10 text-lg text-ink/60 leading-relaxed">Thirty minutes is enough to tell whether a project would pay for itself.</p>
+      <a href={CALL} target="_blank" rel="noopener" class="inline-block rounded-sm bg-signal px-8 py-4 text-sm font-semibold text-paper hover:bg-ink transition-colors">Book a 30-minute call</a>
+    </div>
+  </section>
+
+  <Footer />
+</Base>
