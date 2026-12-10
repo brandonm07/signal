@@ -1,0 +1,92 @@
+---
+import Base from '../../layouts/Base.astro';
+import Nav from '../../components/Nav.astro';
+import Footer from '../../components/Footer.astro';
+import Lifecycle from '../../components/Lifecycle.astro';
+import ProofCard from '../../components/ProofCard.astro';
+import CallBand from '../../components/CallBand.astro';
+import { INDUSTRIES, CALL, solutionBySlug, type Industry } from '../../data/catalog';
+
+// Small business has its own long-standing page; only the others are built here.
+export function getStaticPaths() {
+  return INDUSTRIES.filter((i) => i.href.startsWith('/industries/')).map((i) => ({ params: { slug: i.slug }, props: { i } }));
+}
+
+const { i } = Astro.props as { i: Industry };
+const sols = (i.solutions ?? []).map(solutionBySlug).filter((x) => x !== undefined);
+const others = INDUSTRIES.filter((x) => x.slug !== i.slug);
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Industries', item: 'https://signaladvise.com/industries' },
+    { '@type': 'ListItem', position: 2, name: i.name, item: `https://signaladvise.com${i.href}` },
+  ],
+};
+---
+
+<Base title={i.title} description={i.description} jsonLd={jsonLd}>
+  <Nav />
+
+  <section class="container mx-auto max-w-5xl px-6 pb-14 pt-16 md:px-10 md:pt-24">
+    <p class="mb-5 text-xs uppercase tracking-[0.2em] text-stone"><a href="/industries" class="hover:text-ink">Industries</a> <span class="text-ink/30">/</span> {i.name}</p>
+    <h1 class="display max-w-4xl text-4xl font-light leading-[1.05] md:text-6xl">{i.headline}</h1>
+    <p class="mt-8 max-w-2xl text-lg leading-relaxed text-ink/80">{i.lede}</p>
+    <div class="mt-10">
+      <a href={CALL} target="_blank" rel="noopener" class="inline-block rounded-sm bg-signal px-7 py-4 text-sm font-semibold text-paper transition-colors hover:bg-ink">Book a 30-minute call</a>
+    </div>
+  </section>
+
+  <section class="border-t border-ink/10 py-16">
+    <div class="container mx-auto grid max-w-5xl gap-12 px-6 md:grid-cols-2 md:px-10">
+      <div>
+        <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">What we usually see</p>
+        <ul class="divide-y divide-ink/10 border-y border-ink/10">
+          {i.pains?.map((x) => <li class="flex gap-3 py-3 text-ink/80"><span class="text-signal">●</span>{x}</li>)}
+        </ul>
+      </div>
+      {i.proof && <ProofCard id={i.proof} />}
+    </div>
+  </section>
+
+  {i.quotes && (
+    <section class="border-t border-ink/10 py-16">
+      <div class="container mx-auto grid max-w-5xl gap-4 px-6 md:grid-cols-2 md:px-10">
+        {i.quotes.map((q) => (
+          <figure class="glass p-8">
+            <blockquote class="display text-xl leading-snug">“{q.q}”</blockquote>
+            <figcaption class="mt-3 text-sm text-stone">{q.by}</figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  )}
+
+  <section class="border-t border-ink/10 bg-ink/[0.03] py-16">
+    <div class="container mx-auto max-w-5xl px-6 md:px-10">
+      <p class="mb-4 text-xs uppercase tracking-[0.2em] text-stone">Where we help</p>
+      <div class="grid gap-4 md:grid-cols-3">
+        {sols.map((s) => (
+          <a href={`/solutions/${s.slug}`} class="glass flex flex-col p-6 transition-colors hover:border-signal/50">
+            <p class="display text-lg font-medium">{s.name}</p>
+            <p class="mt-2 flex-1 text-sm leading-relaxed text-ink/65">{s.short}</p>
+            <p class="mt-4 text-sm font-medium text-signal">See how →</p>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="border-t border-ink/10 py-16">
+    <div class="container mx-auto max-w-5xl px-6 md:px-10">
+      <Lifecycle />
+      <p class="mt-10 text-sm text-stone">
+        Other industries: {others.map((o, n) => <><a href={o.href} class="underline underline-offset-4 hover:text-ink">{o.name}</a>{n < others.length - 1 ? ' · ' : ''}</>)}
+      </p>
+    </div>
+  </section>
+
+  <CallBand />
+  <Footer />
+</Base>

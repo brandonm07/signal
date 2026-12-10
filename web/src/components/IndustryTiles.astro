@@ -1,0 +1,13 @@
+---
+import { INDUSTRIES } from '../data/catalog';
+---
+
+<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  {INDUSTRIES.map((i) => (
+    <a data-frame href={i.href} class="glass flex flex-col p-6 transition-colors hover:border-signal/50">
+      <h3 class="display text-lg font-medium">{i.name}</h3>
+      <p class="mt-2 flex-1 text-sm leading-relaxed text-ink/65">{i.short}</p>
+      <p class="mt-5 text-sm font-medium text-signal">Learn more →</p>
+    </a>
+  ))}
+</div>

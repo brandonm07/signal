@@ -1,7 +1,13 @@
 ---
+import { SOLUTIONS, INDUSTRIES } from '../data/catalog';
+
+const menus = [
+  { label: 'Solutions', href: '/solutions', all: 'All solutions', items: SOLUTIONS.map((x) => ({ href: `/solutions/${x.slug}`, label: x.name })) },
+  { label: 'Industries', href: '/industries', all: 'All industries', items: INDUSTRIES.map((x) => ({ href: x.href, label: x.name })) },
+];
 ---
 
-<nav class="container mx-auto max-w-5xl px-6 py-6 md:px-10">
+<nav class="container mx-auto max-w-6xl px-6 py-6 md:px-10">
   <div class="flex items-center justify-between">
     <a href="/" class="flex items-center gap-3 leading-tight">
       <img src="/favicon.svg" alt="" aria-hidden="true" class="h-10 w-10 rounded-sm flex-none" />
@@ -12,10 +18,19 @@
     </a>
 
     <!-- Desktop nav -->
-    <ul class="hidden items-center gap-6 whitespace-nowrap text-sm lg:flex">
-      <li><a href="/#what-we-do" class="hover:text-signal">What we do</a></li>
+    <ul class="hidden items-center gap-6 whitespace-nowrap text-sm xl:flex">
+      {menus.map((m) => (
+        <li class="group relative">
+          <a href={m.href} class="inline-flex items-center gap-1 hover:text-signal" aria-haspopup="true">{m.label} <span aria-hidden="true" class="text-[10px] text-stone">▾</span></a>
+          <div class="invisible absolute left-1/2 top-full z-50 -translate-x-1/2 pt-3 opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
+            <ul class="w-72 rounded-md border border-ink/15 bg-paper p-2 shadow-2xl">
+              {m.items.map((it) => <li><a href={it.href} class="block whitespace-normal rounded px-3 py-2 hover:bg-ink/[0.06] hover:text-signal">{it.label}</a></li>)}
+              <li class="mt-1 border-t border-ink/10 pt-1"><a href={m.href} class="block rounded px-3 py-2 text-stone hover:text-signal">{m.all} →</a></li>
+            </ul>
+          </div>
+        </li>
+      ))}
       <li><a href="/consulting" class="hover:text-signal">Consulting</a></li>
-      <li><a href="/#ai" class="hover:text-signal">AI</a></li>
       <li><a href="/results" class="hover:text-signal">Results</a></li>
       <li><a href="/faq" class="hover:text-signal">Questions</a></li>
       <li><a href="/audit" class="hover:text-signal">Free bill review</a></li>
@@ -24,7 +39,7 @@
       href="https://calendly.com/signaladvise-info/30min"
       target="_blank"
       rel="noopener"
-      class="hidden whitespace-nowrap rounded-md bg-signal px-5 py-2 text-sm font-semibold text-paper hover:bg-signal/90 lg:inline-block"
+      class="ml-6 hidden whitespace-nowrap rounded-md bg-signal px-5 py-2 text-sm font-semibold text-paper hover:bg-signal/90 xl:inline-block"
     >
       Book a 30-minute call
     </a>
@@ -34,7 +49,7 @@
       id="nav-toggle"
       aria-label="Toggle menu"
       aria-expanded="false"
-      class="lg:hidden flex flex-col gap-1.5 p-2 -mr-2"
+      class="xl:hidden flex flex-col gap-1.5 p-2 -mr-2"
     >
       <span class="block w-6 h-0.5 bg-ink transition-transform"></span>
       <span class="block w-6 h-0.5 bg-ink transition-opacity"></span>
@@ -43,12 +58,18 @@
   </div>
 
   <!-- Mobile menu -->
-  <div id="nav-mobile" class="lg:hidden hidden mt-6 pb-4">
+  <div id="nav-mobile" class="xl:hidden hidden mt-6 pb-4">
     <ul class="flex flex-col gap-5 text-base border-t border-ink/10 pt-5">
-      <li><a href="/#what-we-do" class="block hover:text-signal">What we do</a></li>
+      {menus.map((m) => (
+        <li>
+          <a href={m.href} class="block hover:text-signal">{m.label}</a>
+          <ul class="mt-3 space-y-2 border-l border-ink/10 pl-4 text-sm text-ink/70">
+            {m.items.map((it) => <li><a href={it.href} class="block hover:text-signal">{it.label}</a></li>)}
+          </ul>
+        </li>
+      ))}
       <li><a href="/consulting" class="block hover:text-signal">Consulting</a></li>
-      <li><a href="/#ai" class="block hover:text-signal">AI</a></li>
-      <li><a href="/#how-it-works" class="block hover:text-signal">How it works</a></li>
+      <li><a href="/#how-it-works" class="block hover:text-signal">How we work</a></li>
       <li><a href="/results" class="block hover:text-signal">Results</a></li>
       <li><a href="/faq" class="block hover:text-signal">Questions</a></li>
       <li><a href="/audit" class="block hover:text-signal">Free bill review</a></li>
