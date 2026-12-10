@@ -189,7 +189,7 @@ li.uppercase,
 /* Sections clip sideways overflow (decorative canvases, wide diagrams). */
 section { position: relative; overflow-x: clip; }
 
-/* Hero agents: cursors that "work over" the hero once per visit. Purely
+/* Homepage agents (scripts/agents.ts): cursors that "build" each section as it scrolls in. Purely
    decorative: they never hide or replace text, and are skipped with
    reduced motion. */
 .agent {
@@ -206,7 +206,8 @@ section { position: relative; overflow-x: clip; }
 }
 .agent i {
   position: absolute; left: 18px; top: 32px; white-space: nowrap; font-style: normal;
-  font: 500 9px/1.4 'JetBrains Mono', ui-monospace, monospace; color: rgb(var(--ink) / 0.6);
+  font: 500 9px/1.4 'JetBrains Mono', ui-monospace, monospace; color: #e8e8e8;
+  background: rgb(0 0 0 / 0.65); border-radius: 3px; padding: 0 4px;
 }
 .agent-ink {
   position: absolute; z-index: 25; pointer-events: none; height: 3px; border-radius: 2px;
@@ -221,6 +222,7 @@ section { position: relative; overflow-x: clip; }
 }
 .agent-box span { transform: translateY(16px); }
 .node.agent-hit { border-color: rgb(var(--signal)); box-shadow: 0 0 24px rgb(var(--signal) / 0.25); transition: border-color 0.3s, box-shadow 0.3s; }
+.agent-hit:not(.node) { outline: 1.5px solid rgb(var(--signal)); outline-offset: 4px; border-radius: 4px; transition: outline-color 0.3s; }
 
 /* Scroll reveal (homepage): a short fade-up, applied only to elements that
    start below the fold. Content is visible by default. */
